@@ -46,6 +46,9 @@ coverage
 /_frontend/.nyc_output
 /_frontend/tests/coverage
 
+# TypeScript incremental build cache
+*.tsbuildinfo
+
 # Cypress
 /_frontend/cypress
 /_frontend/tests/e2e/videos
