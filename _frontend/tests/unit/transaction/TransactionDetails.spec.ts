@@ -346,9 +346,9 @@ describe("TransactionDetails.vue", () => {
             "api/v1/contracts/" + SAMPLE_CONTRACT_RESULT_DETAILS.from,
             "api/v1/contracts/" + SAMPLE_CONTRACT_RESULT_DETAILS.to,
             "api/v1/tokens/0.0.846260", // SAMPLE_CONTRACT_RESULT_DETAILS.from as entity id
-            "api/v1/blocks",
             "api/v1/accounts/" + SAMPLE_CONTRACT_RESULT_DETAILS.from,
             "api/v1/accounts/" + SAMPLE_CONTRACT_RESULT_DETAILS.to,
+            "api/v1/blocks",
             "api/v1/tokens/0.0.1062787", // SAMPLE_CONTRACT_RESULT_DETAILS.to as entity id
             "https://www.4byte.directory/api/v1/signatures/?format=json&hex_signature=0x18cbafe5",
         ])
@@ -1793,21 +1793,21 @@ describe("TransactionDetails.vue", () => {
             "api/v1/contracts/" + transaction.transfers[2].account,
             "api/v1/contracts/" + contractResult.contract_id + "/results/" + transaction.consensus_timestamp,
             "api/v1/contracts/results/" + transaction.transaction_id,
-            "api/v1/accounts/",
             "api/v1/contracts/0.0.1", // authList[0].address as entity id
             "api/v1/contracts/0.0.2", // authList[1].address as entity id
+            "api/v1/accounts/",
             "api/v1/contracts/" + contractResult.contract_id,
             "api/v1/contracts/" + accessList[0].address,
             "api/v1/contracts/" + accessList[1].address,
             "api/v1/contracts/" + authList[0].address,
             "api/v1/contracts/" + authList[1].address,
             "api/v1/tokens/" + "0.0.1", // authList[0].address as entity id
-            "api/v1/blocks",
             "api/v1/accounts/" + "0xec5a142db59c15c177f65985fbb380b55555c849",
             "api/v1/accounts/" + "0xa02457e5dfd32bda5fc7e1f1b008aa5979568150",
             "api/v1/accounts/" + "0x0000000000000000000000000000000000000001",
             "api/v1/accounts/" + "0x0000000000000000000000000000000000000002",
             "api/v1/tokens/" + "0.0.2", // authList[1].address as entity id
+            "api/v1/blocks",
             "api/v1/tokens/" + contractResult.contract_id,
             "api/v1/tokens/" + transaction.entity_id,
             "https://www.4byte.directory/api/v1/signatures/?format=json&hex_signature=0x18cbafe5",

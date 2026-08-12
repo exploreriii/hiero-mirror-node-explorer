@@ -7,7 +7,9 @@ repositories for reads.
 
 This is the **execution** plan. The **audit** (what the package covers, where
 the shapes diverge) is in [`migration.md`](./migration.md); this document is how
-we actually land it, on the fork, without a big-bang.
+we actually land it, on the fork, without a big-bang. Package defects found
+along the way go in [`UPSTREAM-ISSUES.md`](./UPSTREAM-ISSUES.md) so they get
+filed rather than worked around and forgotten.
 
 > **Package side is done — verified against `@hiero-hackers/enterprise-mirror`
 > v0.2.0 (`main`, 2026-08-11).** Endpoint parity (100%), field parity (keys carry
@@ -183,6 +185,14 @@ mirror path, it reads `RouteManager.currentNetworkEntry` instead.
 
 **Per-cache checklist** (the account wave produced this; it should hold for all):
 
+0. **Prefer the unvalidated repository method.** Where the package offers both a
+   permissive method and a format-checking wrapper (`findAccount` vs
+   `findByAlias` / `findByEvmAddress`), take the permissive one. The axios call
+   being replaced sent whatever it was given straight to the mirror node, which
+   resolves ID / alias / address interchangeably; a wrapper can only ever
+   resolve *less*, so it can refuse a lookup that used to render an entity and
+   show the user an error instead. For well-formed input the two are identical,
+   so there is no upside. Tighten later, deliberately, if ever.
 1. `load()` calls `mirrorRepositories().<repo>.<method>()` — never a client you
    built yourself, or the request is invisible to the global spinner.
 2. 404 → `null` via `isMirrorNotFound`, not an axios status check.
@@ -224,7 +234,7 @@ is a copy of that template.
 
 | Wave | Entities (caches → repo) | Notes |
 |---|---|---|
-| **0 — reference** | Account (`AccountBy{Id,Address,Alias}Cache` → `findAccount`/`findByEvmAddress`/`findByAlias`) | proves the whole pattern |
+| **0 — reference** ✅ | Account (`AccountBy{Id,Address,Alias}Cache` → `findAccount`) | **done.** All three use `findAccount`, not the validating wrappers — see below |
 | 1 — leaf singles | Token (`TokenInfoCache`), Contract (`ContractBy{Id,Address}Cache`), Block (`BlockBy{Nb,Hash,Ts}Cache`), Schedule (`ScheduleByIdCache`), Topic (`TopicByIdCache`) | 1:1 `findById`; easiest |
 | 2 — tables (Phase 3 pays off) | Transactions (`Transaction*` caches + `TransactionTableController*`), account tokens (`TokenRelationshipCache`), NFTs (`NftCollectionCache`, `NftBySerialCache`), token holders | `KeysetPaginator` |
 | 3 — contracts/EVM | results (`ContractResultBy*`), logs (`ContractResultsLogsByContractIdCache`), state (`LogicContractCache`), actions, `contracts/call` (`ERCUtils`, `ContractCallBuilder`) | richest field set |
@@ -292,6 +302,23 @@ would have found:
 either the adapter is lossy or the package drops a field. Resolve it or add it
 to `DOCUMENTED_DROPS` **with a reason**, before the wave lands. Do not discover
 it later in the UI.
+
+**The `null`-fill caveat — check this per wave.** `NULL_FILLED` is the one place
+the data genuinely differs from the wire: where the mirror node omitted an
+optional field, the adapter emits `null`. That is invisible to a component
+reading the value or testing it for truthiness, but **not** to one testing
+`!== undefined` — `null !== undefined` is `true`, so such a guard flips.
+
+Before adding a field to `NULL_FILLED`, grep for that pattern:
+
+```bash
+grep -rnE "<field>\s*(!==|===)\s*undefined" src
+```
+
+For accounts this is clean. But `NodeAnalyzer.ts:69` does exactly
+`decline_reward !== undefined` on a **network node** — so **Wave 4 (nodes) must
+handle this before it null-fills `decline_reward`**, or node staking rendering
+changes. Same field name, different entity; the account wave is unaffected.
 
 The plan's original "live-response diff against mainnet ids" idea still has
 value as a smoke test, but it is slow, needs network, and drifts with chain
@@ -399,7 +426,7 @@ Foundation (Phase 0) is ✅ — package linked and installed, reverse-adapter,
 
 | Entity | Repo target | Status |
 |---|---|---|
-| Account | `findAccount` / `findByAlias` / `findByEvmAddress` | 🟦 `AccountByIdCache` on the package; `ByAddress`/`ByAlias` next |
+| Account | `findAccount` (all three caches) | 🟦 **Wave 0 complete** — `AccountBy{Id,Address,Alias}Cache` all on the package, fidelity-gated |
 | Token info | `TokenRepository.findById` | ⬜ |
 | Contract | `ContractRepository.findById` | ⬜ |
 | Block | `BlockRepository.findByHashOrNumber` | ⬜ |

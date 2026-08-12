@@ -4,6 +4,8 @@ import {afterEach, describe, expect, test} from "vitest"
 import axios from "axios"
 import MockAdapter from "axios-mock-adapter"
 import {AccountByIdCache} from "@/utils/cache/AccountByIdCache"
+import {AccountByAddressCache} from "@/utils/cache/AccountByAddressCache"
+import {AccountByAliasCache} from "@/utils/cache/AccountByAliasCache"
 import {CacheUtils} from "@/utils/cache/CacheUtils"
 import {
     SAMPLE_ACCOUNT,
@@ -137,53 +139,89 @@ describe("round-trip fidelity: wire → package → raw", () => {
         CacheUtils.clearAll()
     })
 
-    describe("account (AccountByIdCache → findAccount)", () => {
+    // Every account-shaped payload the existing suite exercises. Between them
+    // these cover: simple ED25519 and complex protobuf keys, a deleted account,
+    // staking to a node and to an account, a native EVM address, token
+    // balances, and contracts served through the accounts endpoint.
+    const FIXTURES: Array<[string, Record<string, unknown>]> = [
+        ["simple ED25519 key + token balance", SAMPLE_ACCOUNT],
+        ["complex protobuf key", SAMPLE_ACCOUNT_PROTOBUF_KEY],
+        ["deleted", SAMPLE_ACCOUNT_DELETED],
+        ["staking to a node", SAMPLE_ACCOUNT_STAKING_NODE],
+        ["staking to an account", SAMPLE_ACCOUNT_STAKING_ACCOUNT],
+        ["native EVM address", SAMPLE_ACCOUNT_WITH_NATIVE_EVM_ADDRESS],
+        ["alternate sample (dude)", SAMPLE_ACCOUNT_DUDE],
+        ["node account", SAMPLE_NODE_ACCOUNT],
+        ["contract seen as account", SAMPLE_CONTRACT_AS_ACCOUNT],
+        ["contract (dude) seen as account", SAMPLE_CONTRACT_DUDE_AS_ACCOUNT],
+        ["deleted contract seen as account", SAMPLE_CONTRACT_DELETED_AS_ACCOUNT],
+    ]
 
-        // Every account-shaped payload the existing suite exercises. Between
-        // them these cover: simple ED25519 and complex protobuf keys, a deleted
-        // account, staking to a node and to an account, a native EVM address,
-        // token balances, and contracts served through the accounts endpoint.
-        const FIXTURES: Array<[string, Record<string, unknown>]> = [
-            ["simple ED25519 key + token balance", SAMPLE_ACCOUNT],
-            ["complex protobuf key", SAMPLE_ACCOUNT_PROTOBUF_KEY],
-            ["deleted", SAMPLE_ACCOUNT_DELETED],
-            ["staking to a node", SAMPLE_ACCOUNT_STAKING_NODE],
-            ["staking to an account", SAMPLE_ACCOUNT_STAKING_ACCOUNT],
-            ["native EVM address", SAMPLE_ACCOUNT_WITH_NATIVE_EVM_ADDRESS],
-            ["alternate sample (dude)", SAMPLE_ACCOUNT_DUDE],
-            ["node account", SAMPLE_NODE_ACCOUNT],
-            ["contract seen as account", SAMPLE_CONTRACT_AS_ACCOUNT],
-            ["contract (dude) seen as account", SAMPLE_CONTRACT_DUDE_AS_ACCOUNT],
-            ["deleted contract seen as account", SAMPLE_CONTRACT_DELETED_AS_ACCOUNT],
-        ]
+    /** The single fidelity assertion, shared by every cache and every wave. */
+    async function assertRoundTrip(
+        fixture: Record<string, unknown>,
+        lookupKey: string,
+        lookup: (key: string) => Promise<unknown>,
+    ): Promise<void> {
+        const mock = new MockAdapter(axios as never)
+        mock.onGet("/api/v1/accounts/" + lookupKey).reply(200, fixture)
 
-        test.each(FIXTURES)("%s round-trips unchanged", async (_label, fixture) => {
-            const accountId = fixture.account as string
-            const mock = new MockAdapter(axios as never)
-            mock.onGet("/api/v1/accounts/" + accountId).reply(200, fixture)
+        let actual: unknown
+        try {
+            actual = await lookup(lookupKey)
+        } finally {
+            mock.restore()
+        }
 
-            let actual: unknown
-            try {
-                actual = await AccountByIdCache.instance.lookup(accountId)
-            } finally {
-                mock.restore()
-            }
+        const {lost, changed, added} = compare(
+            fixture, actual as Record<string, unknown>)
 
-            const {lost, changed, added} = compare(
-                fixture, actual as Record<string, unknown>)
+        // The load-bearing assertions: nothing the mirror node sent may be
+        // silently dropped or altered.
+        expect(changed).toStrictEqual([])
+        expect(lost).toStrictEqual(
+            DOCUMENTED_DROPS.filter((k) => k in fixture).sort())
 
-            // The load-bearing assertions: nothing the mirror node sent may be
-            // silently dropped or altered.
-            expect(changed).toStrictEqual([])
-            expect(lost).toStrictEqual(
-                DOCUMENTED_DROPS.filter((k) => k in fixture).sort())
+        // Additions are allowed only as `null` fills for fields the raw type
+        // already declares nullable — see NULL_FILLED above.
+        expect(added.filter((k) => !NULL_FILLED.includes(k))).toStrictEqual([])
+        for (const key of added) {
+            expect((actual as Record<string, unknown>)[key]).toBeNull()
+        }
+    }
 
-            // Additions are allowed only as `null` fills for fields the raw type
-            // already declares nullable — see NULL_FILLED below.
-            expect(added.filter((k) => !NULL_FILLED.includes(k))).toStrictEqual([])
-            for (const key of added) {
-                expect((actual as Record<string, unknown>)[key]).toBeNull()
-            }
+    /**
+     * All three account caches hit the same endpoint and share `accountToRaw`;
+     * they differ only in what they key on. Running the identical fidelity
+     * check through each proves the lookup key is the *only* difference — which
+     * is the whole claim Wave 0 makes.
+     */
+    const CACHES: Array<[string, (f: Record<string, unknown>) => unknown, (k: string) => Promise<unknown>]> = [
+        [
+            "AccountByIdCache → findAccount",
+            (f) => f.account,
+            (k) => AccountByIdCache.instance.lookup(k),
+        ],
+        [
+            "AccountByAddressCache → findAccount (EVM address)",
+            (f) => f.evm_address,
+            (k) => AccountByAddressCache.instance.lookup(k),
+        ],
+        [
+            "AccountByAliasCache → findAccount (base32 alias)",
+            (f) => f.alias,
+            (k) => AccountByAliasCache.instance.lookup(k),
+        ],
+    ]
+
+    describe.each(CACHES)("%s", (_name, keyOf, lookup) => {
+
+        // A fixture only exercises a cache if it carries that cache's key —
+        // most samples have no alias, and a couple have no evm_address.
+        const applicable = FIXTURES.filter(([, f]) => typeof keyOf(f) === "string" && keyOf(f) !== "")
+
+        test.each(applicable)("%s round-trips unchanged", async (_label, fixture) => {
+            await assertRoundTrip(fixture, keyOf(fixture) as string, lookup)
         })
     })
 
