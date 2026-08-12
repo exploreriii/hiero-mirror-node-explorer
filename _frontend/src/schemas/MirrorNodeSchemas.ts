@@ -18,7 +18,13 @@ export interface AccountInfo {
     auto_renew_period: number | null
     balance: Balance | null
     created_timestamp: string | null
-    delegation_address: string | null | undefined   // A network entity encoded as an EVM address in hex. '0x' when unset.
+    delegation_address?: string | null  // A network entity encoded as an EVM address in hex. '0x' when unset.
+                                        // Optional, not `| undefined`: the mirror node omits the key entirely on
+                                        // nodes that predate it, so the field is genuinely absent rather than
+                                        // present-and-undefined (the sample payloads in tests/unit/Mocks.ts have
+                                        // no such key). Reads are unaffected — the type is `string | null |
+                                        // undefined` either way — but constructing an AccountInfo no longer
+                                        // forces a key the wire does not carry.
     deleted: boolean | null
     expiry_timestamp: string | null
     key: Key | null
@@ -35,9 +41,11 @@ export interface AccountInfo {
                                        // changed (such as starting staking or changing stakedNode) or the most recent
                                        // reward was earned, whichever is later. If this account is not currently
                                        // staked to a node, then the value is null
-    pending_reward: number | undefined  // The pending reward in tinybars the account will receive in the next
+    pending_reward?: number             // The pending reward in tinybars the account will receive in the next
                                         // reward payout. Note the value is updated at the end of each staking period
                                         // and there may be delay to reflect the changes in the past staking period.
+                                        // Optional for the same reason as delegation_address above: absent, not
+                                        // present-and-undefined.
 }
 
 export interface AccountBalanceTransactions extends AccountInfo {

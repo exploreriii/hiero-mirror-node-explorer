@@ -1,9 +1,86 @@
 import {beforeEach, vi} from 'vitest'
 import {CacheUtils} from "@/utils/cache/CacheUtils";
 import * as ResizeObserverModule from 'resize-observer-polyfill';
+import axios from "axios";
 
 beforeEach(() => {
     CacheUtils.clearAll()
+})
+
+//
+// Mirror-node `fetch` → axios, so `axios-mock-adapter` keeps working
+// ------------------------------------------------------------------
+//
+// The mirror-node data layer is migrating to `@hiero-hackers/enterprise-mirror`
+// (MIGRATION-PLAN.md), which is `fetch`-based. Every unit test here mocks
+// `axios` with `axios-mock-adapter`, which hooks the axios *adapter* and so
+// cannot see a `fetch`. Without this shim, the moment a cache moves onto the
+// package its tests stop being served by their mock and start reaching for the
+// real network — the failure is silent and looks like a logic bug (an empty
+// value, a missing error notification) rather than a missing mock.
+//
+// Routing `fetch` back through `axios` means one mocking mechanism keeps
+// covering both transports for the whole migration, and no existing test has to
+// change as its cache moves. It is a test-only concern: nothing in `src/`
+// depends on it, and the package's own suite covers its real `fetch` path.
+//
+// Deliberately scoped to `/api/v1/` — anything else (Sourcify, 4byte, hgraph,
+// web-worker traffic) goes to the real `fetch` untouched.
+//
+const nativeFetch = globalThis.fetch
+
+vi.stubGlobal("fetch", async (input, init = {}) => {
+    const url = typeof input === "string" ? input : input.url
+    if (!url.includes("/api/v1/")) {
+        return nativeFetch(input, init)
+    }
+
+    // The package builds an absolute URL (`${baseUrl}${path}`); the axios code
+    // it replaces issued a *relative* one ("api/v1/accounts/0.0.2"). Tests
+    // assert on the recorded `config.url` verbatim (`fetchGetURLs`), so
+    // normalise back to the relative form — otherwise every request-log
+    // assertion would have to be rewritten as its cache migrates, which is
+    // exactly the churn this shim exists to avoid.
+    const baseURL = axios.defaults.baseURL ?? ""
+    const relativeUrl = (baseURL && url.startsWith(baseURL)
+        ? url.slice(baseURL.length)
+        : url).replace(/^\//, "")
+
+    let response
+    try {
+        response = await axios.request({
+            url: relativeUrl,
+            method: init.method ?? "GET",
+            data: init.body,
+            headers: init.headers,
+            // The package reads the status itself and maps it to a MirrorError,
+            // so hand every status back as a resolved Response rather than
+            // letting axios reject — a 404 in particular must stay a value.
+            validateStatus: () => true,
+            // Keep whatever the mock supplied; it is re-serialised below.
+            transformResponse: (data) => data,
+        })
+    } catch (cause) {
+        // A request that never got a response. `fetch` signals that with a
+        // TypeError, which is what the package's transport expects.
+        throw new TypeError(`Mocked mirror-node request failed: ${url}`, {cause})
+    }
+
+    // `axios-mock-adapter` hands back whatever the test passed to `.reply()`,
+    // usually a plain object; `Response` needs text.
+    const body = response.data === undefined || response.data === null
+        ? null
+        : typeof response.data === "string"
+            ? response.data
+            : JSON.stringify(response.data)
+
+    // 204/205/304 must not carry a body or the Response constructor throws.
+    const bodyless = [204, 205, 304].includes(response.status)
+
+    return new Response(bodyless ? null : body, {
+        status: response.status,
+        headers: {"content-type": "application/json"},
+    })
 })
 
 Object.defineProperty(window, 'matchMedia', {

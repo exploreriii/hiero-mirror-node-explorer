@@ -19,11 +19,60 @@ export class AxiosMonitor {
     private activeRequestCount = 0
     private successfulRequestCount = 0
     private idlePeriodCount = 0
-    private errorResponses = new Map<string, unknown>()
+
+    // Failed requests, keyed by uri. The value is the HTTP status the server
+    // replied with, or null when no response arrived at all (connection
+    // failure / timeout) — the distinction `makeExplanationOrSuggestion` needs
+    // to tell "server is unhappy" from "internet is down".
+    //
+    // Storing the status rather than the error object is what lets a non-axios
+    // transport report here: see the request lifecycle hooks below.
+    private errorResponses = new Map<string, number | null>()
 
     //
     // Public
     //
+
+    //
+    // Request lifecycle — transport-neutral
+    //
+    // The mirror-node data layer is migrating from axios to
+    // `@hiero-hackers/enterprise-mirror`, which is fetch-based and so has no
+    // axios interceptors to hook (MIGRATION-PLAN.md §3.3). Both transports
+    // drive the same counters through these three methods, so the global
+    // spinner and error banner stay correct while the two coexist.
+    //
+    // Callers must balance `requestStarted()` with exactly one
+    // `requestSucceeded()` / `requestFailed()`, or the spinner never stops.
+    //
+
+    public requestStarted(): void {
+        this.activeRequestCount += 1
+        this.stateDidChange()
+    }
+
+    public requestSucceeded(uri: string): void {
+        this.requestEnded()
+        this.successfulRequestCount += 1
+        this.errorResponses.delete(uri)
+        this.stateDidChange()
+    }
+
+    /**
+     * @param uri   key to record the failure under, or null to count the
+     *              request as finished without treating it as a reportable
+     *              error (what the axios path does for non-axios throws).
+     * @param status HTTP status the server replied with, or null if none.
+     */
+    public requestFailed(uri: string | null, status: number | null): void {
+        this.requestEnded()
+        // A 404 is "no such entity" — a normal answer for an explorer, not a
+        // fault worth raising a banner over.
+        if (uri !== null && status !== 404) {
+            this.errorResponses.set(uri, status)
+        }
+        this.stateDidChange()
+    }
 
     public setTargetAxios(newValue: Axios | null): void {
         if (this.targetAxios !== null) {
@@ -65,20 +114,17 @@ export class AxiosMonitor {
 
 
         const statusCodes = new Set<number>()
-        for (const error of this.errorResponses.values()) {
+        for (const status of this.errorResponses.values()) {
 
+            // null == the request never got a response at all.
             // See https://axios-http.com/docs/handling_errors
 
-            if (axios.isAxiosError(error)) {
-                if (error.response) {
-                    if (error.response.status == 429) {
-                        errorCount_429 += 1
-                    } else {
-                        statusCodes.add(error.response.status)
-                    }
-                } else {
-                    errorCount_request += 1
-                }
+            if (status === null) {
+                errorCount_request += 1
+            } else if (status == 429) {
+                errorCount_429 += 1
+            } else {
+                statusCodes.add(status)
             }
         }
 
@@ -125,40 +171,36 @@ export class AxiosMonitor {
     //
 
     private requestIntercepted(value: InternalAxiosRequestConfig): Promise<InternalAxiosRequestConfig> | InternalAxiosRequestConfig {
-        this.activeRequestCount += 1
-        this.stateDidChange()
+        this.requestStarted()
         return value
     }
 
     private requestFullfilled(response: AxiosResponse): Promise<AxiosResponse> {
-        let result: Promise<AxiosResponse>
-        if (this.targetAxios !== null) {
-            this.activeRequestCount -= 1
-            this.idlePeriodCount += this.activeRequestCount == 0 ? +1 : 0
-            this.successfulRequestCount += 1
-            this.errorResponses.delete(this.targetAxios.getUri(response.config))
-            this.stateDidChange()
-            result = Promise.resolve(response)
-        } else {
+        if (this.targetAxios === null) {
             throw "AxiosMonitor.targetAxios should not be null : BUG"
         }
-        return result
+        this.requestSucceeded(this.targetAxios.getUri(response.config))
+        return Promise.resolve(response)
     }
 
     private requestRejected(reason: unknown): unknown {
-        let result: unknown
-        if (this.targetAxios !== null) {
-            this.activeRequestCount -= 1
-            this.idlePeriodCount += this.activeRequestCount == 0 ? +1 : 0
-            if (axios.isAxiosError(reason) && reason.request?.status != 404) {
-                this.errorResponses.set(this.targetAxios.getUri(reason.config), reason)
-            }
-            this.stateDidChange()
-            result = Promise.reject(reason)
-        } else {
+        if (this.targetAxios === null) {
             throw "AxiosMonitor.targetAxios should not be null : BUG"
         }
-        return result
+        // Only axios errors are recorded, and 404s are not — preserved verbatim
+        // from before the transport-neutral refactor, including that the 404
+        // test reads `request.status` while the banner reads `response.status`.
+        const recordable = axios.isAxiosError(reason) && reason.request?.status != 404
+        const uri = recordable ? this.targetAxios.getUri(reason.config) : null
+        const status = axios.isAxiosError(reason) ? (reason.response?.status ?? null) : null
+        this.requestFailed(uri, status)
+        return Promise.reject(reason)
+    }
+
+    /** The counter bookkeeping every terminal outcome shares. */
+    private requestEnded(): void {
+        this.activeRequestCount -= 1
+        this.idlePeriodCount += this.activeRequestCount == 0 ? +1 : 0
     }
 
     private stateDidChange(): void {

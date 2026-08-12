@@ -64,14 +64,23 @@ describe("AdminKeyDetails.vue", () => {
             },
         });
 
+        // Asserted *before* any await, so this is the set of requests issued
+        // synchronously during mount. The account lookup is no longer among
+        // them: it goes through `@hiero-hackers/enterprise-mirror`, whose client
+        // queues through a rate gate and issues the request on a later tick.
+        // axios happened to invoke its adapter synchronously; that was an
+        // implementation detail, not a guarantee. The account request is
+        // asserted below, after the flush.
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + SAMPLE_ACCOUNT_PROTOBUF_KEY.account,
             "api/v1/network/nodes",
         ])
 
         await flushPromises()
         // console.log(wrapper.html())
+
+        expect(fetchGetURLs(mock)).toContain(
+            "api/v1/accounts/" + SAMPLE_ACCOUNT_PROTOBUF_KEY.account)
 
         expect(wrapper.text()).toMatch("Account  Account ID " + SAMPLE_ACCOUNT_PROTOBUF_KEY.account)
         expect(wrapper.get("#keyValue").text()).toBe("Complex Key (6 levels) See details")
@@ -104,8 +113,8 @@ describe("AdminKeyDetails.vue", () => {
         // console.log(wrapper.html())
 
         expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/accounts/" + SAMPLE_ACCOUNT_PROTOBUF_KEY.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT_PROTOBUF_KEY.account,
             "api/v1/contracts/" + SAMPLE_ACCOUNT_PROTOBUF_KEY.account,
         ])
 
@@ -160,8 +169,8 @@ describe("AdminKeyDetails.vue", () => {
         // console.log(wrapper.html())
 
         expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/contracts/" + SAMPLE_ACCOUNT.account,
         ])
 

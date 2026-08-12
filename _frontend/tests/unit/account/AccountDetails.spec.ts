@@ -79,8 +79,8 @@ describe("AccountDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/contracts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/exchangerate",
             "api/v1/balances",
@@ -151,8 +151,8 @@ describe("AccountDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/exchangerate",
             "api/v1/network/supply",
             "api/v1/contracts/" + SAMPLE_ACCOUNT.account,
@@ -252,8 +252,8 @@ describe("AccountDetails.vue", () => {
         // console.log(wrapper.html())
 
         expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/rewards?limit=1",
             "api/v1/transactions",
             "api/v1/tokens/" + SAMPLE_TRANSACTION.token_transfers[0].token_id,
@@ -321,8 +321,8 @@ describe("AccountDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + accountId,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + accountId,
             "api/v1/contracts/" + accountId,
             "api/v1/network/exchangerate",
             "api/v1/balances",
@@ -381,8 +381,8 @@ describe("AccountDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/balances",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/hooks",
             "api/v1/contracts/" + SAMPLE_ACCOUNT.account,
@@ -508,8 +508,8 @@ describe("AccountDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + SAMPLE_ACCOUNT_DELETED.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT_DELETED.account,
             "api/v1/contracts/" + SAMPLE_ACCOUNT_DELETED.account,
             "api/v1/network/exchangerate",
             "api/v1/balances",
@@ -565,8 +565,8 @@ describe("AccountDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + SAMPLE_ACCOUNT_STAKING_NODE.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT_STAKING_NODE.account,
             "api/v1/network/exchangerate",
             "api/v1/network/supply",
             "api/v1/contracts/" + SAMPLE_ACCOUNT_STAKING_NODE.account,
@@ -639,8 +639,8 @@ describe("AccountDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + SAMPLE_ACCOUNT_STAKING_ACCOUNT.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT_STAKING_ACCOUNT.account,
             "api/v1/network/exchangerate",
             "api/v1/network/supply",
             "api/v1/contracts/" + SAMPLE_ACCOUNT_STAKING_ACCOUNT.account,
@@ -711,8 +711,8 @@ describe("AccountDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/nodes",
+            "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/network/exchangerate",
             "api/v1/network/supply",
             "api/v1/contracts/" + SAMPLE_ACCOUNT.account,

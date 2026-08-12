@@ -2,10 +2,12 @@
 
 import {AccountBalanceTransactions} from "@/schemas/MirrorNodeSchemas";
 import {EntityCache} from "@/utils/cache/base/EntityCache";
-import axios from "axios";
 import {AccountByAddressCache} from "@/utils/cache/AccountByAddressCache";
 import {AccountByAliasCache} from "@/utils/cache/AccountByAliasCache";
 import {EntityID} from "@/utils/EntityID";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {accountToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class AccountByIdCache extends EntityCache<string, AccountBalanceTransactions | null> {
 
@@ -37,15 +39,20 @@ export class AccountByIdCache extends EntityCache<string, AccountBalanceTransact
     // Cache
     //
 
+    // Phase 1 of the enterprise-mirror migration (MIGRATION-PLAN.md §2): the
+    // data layer is the package; components are untouched because `accountToRaw`
+    // maps the converted model back to the raw type they already read. Phase 2
+    // deletes that adapter and flips the components.
     protected async load(accountId: string): Promise<AccountBalanceTransactions | null> {
         let result: Promise<AccountBalanceTransactions | null>
         try {
-            const response = await axios.get<AccountBalanceTransactions>("api/v1/accounts/" + accountId)
-            result = Promise.resolve(response.data)
-            AccountByAliasCache.instance.updateWithAccountInfo(response.data)
-            AccountByAddressCache.instance.updateWithAccountInfo(response.data)
+            const account = await mirrorRepositories().accountRepository.findAccount(accountId)
+            const raw = accountToRaw(account)
+            result = Promise.resolve(raw)
+            AccountByAliasCache.instance.updateWithAccountInfo(raw)
+            AccountByAddressCache.instance.updateWithAccountInfo(raw)
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = Promise.resolve(null)
             } else {
                 throw error

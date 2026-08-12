@@ -181,6 +181,20 @@ mirror path, it reads `RouteManager.currentNetworkEntry` instead.
 - [ ] Per-entity live-response diff (raw axios vs package, same id) as the oracle.
 - [ ] Cypress + Vitest green after each cache.
 
+**Per-cache checklist** (the account wave produced this; it should hold for all):
+
+1. `load()` calls `mirrorRepositories().<repo>.<method>()` — never a client you
+   built yourself, or the request is invisible to the global spinner.
+2. 404 → `null` via `isMirrorNotFound`, not an axios status check.
+3. Write the entity's `…ToRaw` in `packageToRaw.ts`. Check the raw type for
+   `| undefined` members and **omit** those keys when absent (§6).
+4. Narrow tinybar strings back to `number` with `tinybarToRaw`.
+5. **Add the entity to the fidelity harness (§6.1)** using its existing fixtures
+   from `tests/unit/Mocks.ts`. This is the gate — a wave is not done until its
+   payloads round-trip.
+6. Then run the entity's existing specs. They should pass **unchanged**, except
+   for request-log assertions that encode axios's synchronous dispatch (§6).
+
 ### Phase 2 — Flip types, delete adapters (per entity)
 - [ ] Cache returns the converted type; codemod the reader files snake→camel;
       handle `key` → `MirrorKey{key,type}`, `null`↔`undefined`, decoded values.
@@ -235,9 +249,128 @@ need eyes, not just renames.
 
 - **Net:** the fork's existing **Cypress + Vitest** (`cypress.config.js`,
   `vitest.config.ts`, `tests/`). Run per cache (Phase 1) and per entity (Phase 2).
+
+### 6.1 The fidelity gate — how we know the swap is invisible
+
+`tests/unit/utils/mirror/roundTripFidelity.spec.ts`. **This is the primary
+safety mechanism of Phase 1 and every wave must extend it.**
+
+The old data path was trivial: `axios.get()` handed components `response.data`,
+the parsed wire payload verbatim. So the correctness condition is exact, and
+checkable offline against fixtures — no live network, no flakiness:
+
+```
+wire JSON → package parse + convert → <entity>ToRaw  ≡  wire JSON
+```
+
+The test feeds a real wire payload in at the mock, drives the **real cache**
+(not the adapter alone, so the package's own parsing and conversion are covered
+too), and compares structurally. It reports three things, and asserts on each:
+
+| | Meaning | Allowed? |
+|---|---|---|
+| `changed` | a value the wire sent came back different | **never** — hard failure |
+| `lost` | a key the wire sent is missing | only if in `DOCUMENTED_DROPS` |
+| `added` | a key the adapter invented | only `null` fills for fields the raw type declares `\| null` |
+
+Comparison is **order-insensitive** (`canonical()`): object key order is not
+data, and the adapter has no reason to preserve the mirror node's ordering.
+Comparing on it reports differences that do not exist — the first version of
+this harness did exactly that and flagged all 11 fixtures over `balance`.
+
+**What it caught on the account wave alone**, none of which the component tests
+would have found:
+- tinybar `string`s passed into `number` fields (upstream #136 changed the type)
+- `delegation_address` / `pending_reward` fabricated as present-and-`undefined`
+  where the wire omits the key — these are *optional*, not nullable, so
+  inventing them changes `"key" in account` and breaks `toStrictEqual`
+- and it proves the remaining `null` fills are confined to genuinely nullable
+  fields, which components already handle
+
+**Per wave:** add a `describe` block with that entity's existing fixtures from
+`tests/unit/Mocks.ts`. If a fixture will not round-trip, that is a finding —
+either the adapter is lossy or the package drops a field. Resolve it or add it
+to `DOCUMENTED_DROPS` **with a reason**, before the wave lands. Do not discover
+it later in the UI.
+
+The plan's original "live-response diff against mainnet ids" idea still has
+value as a smoke test, but it is slow, needs network, and drifts with chain
+state. This harness is the deterministic version of the same question and
+should be the gate.
+
+- **How to actually run it here.** Two environment traps, both hit during Wave 0:
+
+  1. **Node ≥ 22.12.** Vite 8 declares `^20.19.0 || >=22.12.0`; on 22.11 the
+     whole suite dies with `ERR_REQUIRE_ESM` before a single test runs. The repo
+     ships no `.nvmrc`, so an nvm default of 22.11 looks like a code failure.
+  2. **Never raise `--max-old-space-size` for vitest.** `vitest.config.ts` uses
+     `pool: "forks"`, so the flag is inherited by *every* worker — on an 8 GB
+     machine that is 8 workers each authorised to take all of RAM, and it will
+     swap the box to death. Vitest needs well under 1 GB total. Cap parallelism
+     instead if the machine is small.
+
+  ```bash
+  npx vitest run --maxWorkers=3
+  ```
+
+  The one place a bigger heap **is** required is `vue-tsc`, which OOMs at the
+  ~2 GB default on this codebase. It is a single process, so it is safe — but
+  run it on its own, never alongside a test run:
+
+  ```bash
+  NODE_OPTIONS=--max-old-space-size=4096 npx vue-tsc --noEmit -p tsconfig.vitest.json --composite false
+  ```
+
+  The full unit suite takes ~9 minutes; prefer targeted file runs while
+  iterating on a cache.
+
+- **How the tests keep working across the transport swap.** Every unit test here
+  mocks **axios** via `axios-mock-adapter`, which hooks the axios *adapter* and
+  therefore cannot see the package's `fetch`. Left alone, a cache moving onto
+  the package silently stops being served by its mock and reaches for the real
+  network — and the failure surfaces as a logic bug (a null value, a missing
+  error notification), not as "you forgot a mock". `AccountByIdCache` broke 20
+  assertions in `AccountLocParser.spec.ts` this way.
+
+  **Resolution:** `tests/unit/globalSetup.js` installs a `fetch` shim that
+  routes `/api/v1/` requests back through `axios`, so the existing mocks keep
+  serving both transports and **no test has to change as its cache migrates**.
+  Non-mirror traffic (Sourcify, 4byte, hgraph, workers) passes to the real
+  `fetch` untouched. This is test-only; nothing in `src/` depends on it.
+
+- **Requests are no longer issued synchronously.** axios invoked its adapter
+  during the calling tick, so `axios-mock-adapter` recorded a request the moment
+  a component mounted. The package queues through a `RequestGate` and issues on
+  a later tick. Any test asserting the request log *before* an `await` will no
+  longer see a migrated request at all (`AdminKeyDetails.spec.ts`), and any test
+  asserting exact log *order* will see the migrated entry slide one position
+  later (`AccountDetails.spec.ts`, 9 assertions).
+
+  Neither is a regression — the synchronous timing was an axios implementation
+  detail these tests happened to encode. Fix by asserting the migrated request
+  after a `flushPromises()` (`toContain`), and by reordering exact-sequence
+  expectations. Expect a handful of these per wave.
+
+- **What the adapter must preserve, learned the hard way.** `toStrictEqual`
+  against a wire fixture distinguishes *absent* from *present-and-`undefined`*.
+  Raw fields typed `| undefined` (account: `delegation_address`,
+  `pending_reward`) are omitted by the mirror node, so the adapter must omit
+  them too — a conditional spread, not `field: value ?? undefined`. Expect the
+  same trap in every entity; check each raw type for `| undefined` members
+  before writing its adapter.
 - **Oracle:** per-entity live-response diff (raw axios vs package) for a fixed set
   of mainnet/testnet ids — a mismatch is in the adapter, not the data (the WS5
   drift guard already proves the package faithful).
+- **A flaky assertion to know about — not ours.**
+  `tests/unit/account/TokensSection.spec.ts` has an `afterAll` that pins the
+  exact request log accumulated across all five of its tests. At **default
+  parallelism it fails** (53 expected vs 57 actual) — on a clean checkout of
+  this branch as well as with the migration applied, verified by stashing. At
+  `--maxWorkers=3` it **passes**. So it is sensitive to worker count and
+  execution interleaving, not to this migration. Its five tests always pass;
+  only the cross-test aggregate is unstable. If you see it red, check your
+  worker count before blaming a wave.
+
 - **Rollback unit = one entity.** Because Phase 1 keeps raw types and Phase 2 is
   per-entity, any regression reverts a single entity's commit, not the migration.
 
