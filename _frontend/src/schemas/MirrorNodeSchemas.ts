@@ -565,9 +565,9 @@ export interface Topic {
     auto_renew_account: string | null // Network entity ID in the format of shard.realm.num
     auto_renew_period: number | null
     created_timestamp: string | null
-    custom_fees: ConsensusCustomFees
+    custom_fees?: ConsensusCustomFees   // HIP-991; absent on topics that predate custom fees
     deleted: boolean | null
-    fee_exempt_key_list: Key[]
+    fee_exempt_key_list?: Key[]         // HIP-991; absent as above
     fee_schedule_key: Key | null
     memo: string
     submit_key: Key | null
@@ -640,9 +640,11 @@ export interface Contract {
     file_id: string | null | undefined   // Network entity ID in the format of shard.realm.num
     max_automatic_token_associations: number | null
     memo: string
-    nonce: number | undefined
+    nonce?: number              // Optional rather than `| undefined`: the mirror node omits the key on
+                                // contracts that predate it, so it is genuinely absent (see the same
+                                // treatment of delegation_address / pending_reward on AccountInfo).
     obtainer_id: string | null   // Network entity ID in the format of shard.realm.num
-    permanent_removal: boolean | null
+    permanent_removal?: boolean | null   // Omitted by the mirror node unless the contract is deleted
     proxy_account_id: string | null   // Network entity ID in the format of shard.realm.num
     timestamp: TimestampRange   // timestamp range the entity is valid for
 }

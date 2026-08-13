@@ -2,8 +2,10 @@
 
 import {EntityCache} from "@/utils/cache/base/EntityCache"
 import {Block} from "@/schemas/MirrorNodeSchemas";
-import axios from "axios";
 import {BlockByHashCache} from "@/utils/cache/BlockByHashCache";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {blockToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class BlockByNbCache extends EntityCache<number, Block | null> {
 
@@ -28,11 +30,12 @@ export class BlockByNbCache extends EntityCache<number, Block | null> {
         let result: Promise<Block | null>
 
         try {
-            const response = await axios.get<Block>("api/v1/blocks/" + nb)
-            result = Promise.resolve(response.data)
-            BlockByHashCache.instance.updateWithBlock(response.data)
+            const block = blockToRaw(
+                await mirrorRepositories().blockRepository.findByHashOrNumber(nb))
+            result = Promise.resolve(block)
+            BlockByHashCache.instance.updateWithBlock(block)
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = Promise.resolve(null)
             } else {
                 throw error

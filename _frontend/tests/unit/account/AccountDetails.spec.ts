@@ -36,7 +36,7 @@ import {TransactionID} from "@/utils/TransactionID";
 import TransactionFilterSelect from "@/components/transaction/TransactionFilterSelect.vue";
 import {NetworkConfig} from "@/config/NetworkConfig.ts";
 import {networkConfigKey} from "@/AppKeys.ts";
-import {fetchGetURLs} from "../MockUtils";
+import {fetchGetURLs, drainRequests} from "../MockUtils";
 import PageHeader from "@/components/page/header/PageHeader.vue";
 import router, {routeManager} from "@/utils/RouteManager.ts";
 import AccountDetails_Operations from "@/pages/AccountDetails_Operations.vue";
@@ -86,8 +86,8 @@ describe("AccountDetails.vue", () => {
             "api/v1/balances",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/hooks",
             "api/v1/transactions",
-            "api/v1/contracts/" + SAMPLE_ACCOUNT.evm_address,
             "api/v1/tokens/" + SAMPLE_ACCOUNT.account,
+            "api/v1/contracts/" + SAMPLE_ACCOUNT.evm_address,
         ])
 
         expect(wrapper.getComponent(PageHeader).text()).toMatch("Account " + SAMPLE_ACCOUNT.account)
@@ -160,8 +160,8 @@ describe("AccountDetails.vue", () => {
             "api/v1/balances",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/hooks",
             "api/v1/transactions",
-            "api/v1/contracts/" + SAMPLE_ACCOUNT.evm_address,
             "api/v1/tokens/" + SAMPLE_ACCOUNT.account,
+            "api/v1/contracts/" + SAMPLE_ACCOUNT.evm_address,
         ])
 
         expect(wrapper.getComponent(PageHeader).text()).toMatch("Account " + SAMPLE_ACCOUNT.account)
@@ -385,8 +385,8 @@ describe("AccountDetails.vue", () => {
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/balances",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/hooks",
-            "api/v1/contracts/" + SAMPLE_ACCOUNT.account,
             "api/v1/transactions",
+            "api/v1/contracts/" + SAMPLE_ACCOUNT.account,
             "api/v1/contracts/" + SAMPLE_ACCOUNT.evm_address,
             "api/v1/tokens/" + SAMPLE_ACCOUNT.account,
         ])
@@ -514,8 +514,8 @@ describe("AccountDetails.vue", () => {
             "api/v1/network/exchangerate",
             "api/v1/balances",
             "api/v1/accounts/" + SAMPLE_ACCOUNT_DELETED.account + "/hooks",
-            "api/v1/contracts/0x00000000000000000000000000000000000b2608",
             "api/v1/tokens/" + SAMPLE_ACCOUNT_DELETED.account,
+            "api/v1/contracts/0x00000000000000000000000000000000000b2608",
         ])
 
         expect(wrapper.getComponent(PageHeader).text()).toMatch("Account " + deletedAccount.account)
@@ -573,8 +573,8 @@ describe("AccountDetails.vue", () => {
             "api/v1/network/exchangerate",
             "api/v1/balances",
             "api/v1/accounts/" + SAMPLE_ACCOUNT_STAKING_NODE.account + "/hooks",
-            "api/v1/contracts/0x00000000000000000000000000000000000b2608",
             "api/v1/tokens/" + SAMPLE_ACCOUNT_STAKING_NODE.account,
+            "api/v1/contracts/0x00000000000000000000000000000000000b2608",
         ])
 
         expect(wrapper.get("#stakedToName").text()).toBe("Staked to")
@@ -648,8 +648,8 @@ describe("AccountDetails.vue", () => {
             "api/v1/balances",
             "api/v1/accounts/" + SAMPLE_ACCOUNT_STAKING_ACCOUNT.account + "/hooks",
             "api/v1/contracts/" + SAMPLE_ACCOUNT_STAKING_ACCOUNT.staked_account_id,
-            "api/v1/contracts/0x00000000000000000000000000000000000b2608",
             "api/v1/tokens/" + SAMPLE_ACCOUNT_STAKING_ACCOUNT.account,
+            "api/v1/contracts/0x00000000000000000000000000000000000b2608",
         ])
 
         expect(wrapper.get("#stakedToName").text()).toBe("Staked to")
@@ -706,7 +706,7 @@ describe("AccountDetails.vue", () => {
             },
         });
 
-        await flushPromises()
+        await drainRequests()
         // console.log(wrapper.html())
 
         expect(fetchGetURLs(mock)).toStrictEqual([
@@ -721,8 +721,8 @@ describe("AccountDetails.vue", () => {
             "api/v1/balances",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/hooks",
             "api/v1/transactions",
-            "api/v1/contracts/" + SAMPLE_ACCOUNT.evm_address,
             "api/v1/tokens/" + SAMPLE_ACCOUNT.account,
+            "api/v1/contracts/" + SAMPLE_ACCOUNT.evm_address,
         ])
 
         expect(wrapper.text()).toMatch("Sample Account LabelPublic Label for ID 0.0.730631 [Exchange]Sample Account Descriptionhttps://example.com Account ID 0.0.730631")

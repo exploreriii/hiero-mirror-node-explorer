@@ -2,7 +2,9 @@
 
 import {Topic} from "@/schemas/MirrorNodeSchemas";
 import {EntityCache} from "@/utils/cache/base/EntityCache";
-import axios from "axios";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {topicToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class TopicByIdCache extends EntityCache<string, Topic | null> {
 
@@ -15,10 +17,10 @@ export class TopicByIdCache extends EntityCache<string, Topic | null> {
     protected async load(key: string): Promise<Topic | null> {
         let result: Promise<Topic | null>
         try {
-            const response = await axios.get<Topic>("api/v1/topics/" + key)
-            result = Promise.resolve(response.data)
+            const entity = await mirrorRepositories().topicRepository.findById(key)
+            result = Promise.resolve(topicToRaw(entity))
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = Promise.resolve(null)
             } else {
                 throw error

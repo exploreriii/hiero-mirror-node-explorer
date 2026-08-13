@@ -46,10 +46,24 @@ vi.stubGlobal("fetch", async (input, init = {}) => {
         ? url.slice(baseURL.length)
         : url).replace(/^\//, "")
 
+    // The package builds its query string into the path; the axios code it
+    // replaces passed a separate `params` object, and `axios-mock-adapter`
+    // records `config.url` verbatim. Splitting the query back out keeps the
+    // recorded URL a bare path, so request-log assertions (`fetchGetURLs`) read
+    // the same before and after a cache migrates. Without this, every cache
+    // that takes query parameters — i.e. all of Wave 2's tables — would force
+    // its assertions to be rewritten for no behavioural reason.
+    const queryAt = relativeUrl.indexOf("?")
+    const path = queryAt >= 0 ? relativeUrl.slice(0, queryAt) : relativeUrl
+    const params = queryAt >= 0
+        ? Object.fromEntries(new URLSearchParams(relativeUrl.slice(queryAt + 1)))
+        : undefined
+
     let response
     try {
         response = await axios.request({
-            url: relativeUrl,
+            url: path,
+            params,
             method: init.method ?? "GET",
             data: init.body,
             headers: init.headers,

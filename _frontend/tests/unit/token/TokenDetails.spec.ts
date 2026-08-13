@@ -31,7 +31,7 @@ import FractionalFeeTable from "@/components/token/FractionalFeeTable.vue";
 import RoyaltyFeeTable from "@/components/token/RoyaltyFeeTable.vue";
 import {TransactionID} from "@/utils/TransactionID";
 import TokenFeesSection from "@/components/token/TokenFeesSection.vue";
-import {fetchGetURLs} from "../MockUtils";
+import {fetchGetURLs, drainRequests} from "../MockUtils";
 import {networkConfigKey} from "@/AppKeys.ts";
 import PageHeader from "@/components/page/header/PageHeader.vue";
 import NotificationBanner from "@/components/NotificationBanner.vue";
@@ -89,13 +89,13 @@ describe("TokenDetails.vue", () => {
             "api/v1/tokens/" + SAMPLE_TOKEN.token_id,
             "api/v1/network/nodes",
             "api/v1/transactions",
+            "api/v1/network/exchangerate",
             "api/v1/contracts/" + SAMPLE_TOKEN.auto_renew_account,
             "api/v1/contracts/" + SAMPLE_TOKEN.treasury_account_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.token_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[0].collector_account_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[1].collector_account_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[2].collector_account_id,
-            "api/v1/network/exchangerate",
             "api/v1/contracts/0x0000000000000000000000000000000001c49eec",
             "api/v1/accounts/0x0000000000000000000000000000000001c49eec",
         ])
@@ -315,9 +315,9 @@ describe("TokenDetails.vue", () => {
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/tokens/" + SAMPLE_TOKEN.token_id,
+            "api/v1/network/exchangerate",
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[1].collector_account_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[2].collector_account_id,
-            "api/v1/network/exchangerate",
             "api/v1/transactions",
             "api/v1/contracts/" + SAMPLE_TOKEN.auto_renew_account,
             "api/v1/contracts/" + SAMPLE_TOKEN.treasury_account_id,
@@ -601,13 +601,13 @@ describe("TokenDetails.vue", () => {
             "api/v1/network/supply",
             "api/v1/network/nodes",
             "api/v1/transactions",
+            "api/v1/network/exchangerate",
             "api/v1/contracts/" + SAMPLE_TOKEN.auto_renew_account,
             "api/v1/contracts/" + SAMPLE_TOKEN.treasury_account_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.token_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[0].collector_account_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[1].collector_account_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[2].collector_account_id,
-            "api/v1/network/exchangerate",
             "api/v1/contracts/0x0000000000000000000000000000000001c49eec",
             "api/v1/accounts/0x0000000000000000000000000000000001c49eec",
         ])
@@ -683,12 +683,12 @@ describe("TokenDetails.vue", () => {
             "api/v1/network/supply",
             "api/v1/network/nodes",
             "api/v1/transactions",
+            "api/v1/network/exchangerate",
             "api/v1/contracts/" + SAMPLE_NONFUNGIBLE.treasury_account_id,
             "api/v1/contracts/" + SAMPLE_NONFUNGIBLE.token_id,
             "api/v1/contracts/" + SAMPLE_NONFUNGIBLE.custom_fees.royalty_fees[0].collector_account_id,
             "api/v1/contracts/" + SAMPLE_NONFUNGIBLE.custom_fees.royalty_fees[1].collector_account_id,
             "api/v1/contracts/" + SAMPLE_NONFUNGIBLE.custom_fees.royalty_fees[2].collector_account_id,
-            "api/v1/network/exchangerate",
             "api/v1/contracts/0x00000000000000000000000000000000000b6b5f",
             "api/v1/accounts/0x00000000000000000000000000000000000b6b5f",
         ])
@@ -747,7 +747,7 @@ describe("TokenDetails.vue", () => {
                 tokenId: testTokenId
             },
         });
-        await flushPromises()
+        await drainRequests()
         // console.log(wrapper.text())
 
         expect(fetchGetURLs(mock)).toStrictEqual([
@@ -820,13 +820,13 @@ describe("TokenDetails.vue", () => {
             SAMPLE_PUBLIC_LABELS_URL,
             "api/v1/network/nodes",
             "api/v1/transactions",
+            "api/v1/network/exchangerate",
             "api/v1/contracts/" + SAMPLE_TOKEN.auto_renew_account,
             "api/v1/contracts/" + SAMPLE_TOKEN.treasury_account_id,
             "api/v1/contracts/" + SAMPLE_TOKEN.token_id,
             "api/v1/contracts/" + SAMPLE_NONFUNGIBLE.custom_fees.royalty_fees[0].collector_account_id,
             "api/v1/contracts/" + SAMPLE_NONFUNGIBLE.custom_fees.royalty_fees[1].collector_account_id,
             "api/v1/contracts/" + SAMPLE_NONFUNGIBLE.custom_fees.royalty_fees[2].collector_account_id,
-            "api/v1/network/exchangerate",
             "api/v1/contracts/0x0000000000000000000000000000000001c49eec",
             "api/v1/accounts/0x0000000000000000000000000000000001c49eec",
         ])

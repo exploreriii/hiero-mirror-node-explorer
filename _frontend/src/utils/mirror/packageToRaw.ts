@@ -18,12 +18,25 @@
 import type {
     AccountBalanceTransactions,
     Balance,
+    Block,
     Key,
+    ContractResponse,
+    Schedule,
+    ScheduleSignature,
+    TimestampRange,
     TokenBalance,
+    Topic,
 } from "@/schemas/MirrorNodeSchemas"
+import {SignatureType} from "@/schemas/MirrorNodeSchemas"
 import type {
+    Block as PackageBlock,
+    EffectiveTimestampRange,
     MirrorAccountInfo,
+    MirrorContractDetail,
     MirrorKey,
+    MirrorSchedule,
+    MirrorTopicInfo,
+    ScheduleSignature as PackageScheduleSignature,
     TokenBalance as PackageTokenBalance,
 } from "@hiero-hackers/enterprise-mirror"
 
@@ -136,4 +149,161 @@ function tinybarToRaw(value: string | undefined): number | undefined {
 function keyToRaw(key: MirrorKey | undefined): Key | null {
     if (key === undefined) return null
     return { _type: key.type ?? "", key: key.key } as Key
+}
+
+// ---------------------------------------------------------------------------
+//                    Wave 1 — leaf single-entity adapters
+// ---------------------------------------------------------------------------
+
+/**
+ * `MirrorTopicInfo` → `Topic`.
+ *
+ * The wire nests the HIP-991 custom fees under `custom_fees: {created_timestamp,
+ * fixed_fees[]}`; the package flattens that to two sibling fields
+ * (`customFeesCreatedTimestamp`, `fixedFees`), so this rebuilds the nesting.
+ */
+export function topicToRaw(topic: MirrorTopicInfo): Topic {
+    return {
+        admin_key: keyToRaw(topic.adminKey),
+        auto_renew_account: topic.autoRenewAccount,
+        auto_renew_period: topic.autoRenewPeriod,
+        created_timestamp: topic.createdTimestamp,
+        // HIP-991 fee fields are emitted only when the wire carried them.
+        // Synthesising `{created_timestamp: "", fixed_fees: []}` for a topic
+        // that predates custom fees would be fabricated data, not a null fill.
+        ...((topic.customFeesCreatedTimestamp !== undefined || topic.fixedFees !== undefined) && {
+            custom_fees: {
+                created_timestamp: topic.customFeesCreatedTimestamp ?? "",
+                fixed_fees: (topic.fixedFees ?? []).map((fee) => ({
+                    // The package widens fee amounts to string; the raw type
+                    // is a number, as with every other amount.
+                    amount: Number(fee.amount),
+                    collector_account_id: fee.collectorAccountId,
+                    denominating_token_id: fee.denominatingTokenId,
+                })),
+            },
+        }),
+        deleted: topic.deleted,
+        ...(topic.feeExemptKeyList !== undefined && {
+            fee_exempt_key_list: topic.feeExemptKeyList
+                .map((k) => keyToRaw(k))
+                .filter((k): k is Key => k !== null),
+        }),
+        fee_schedule_key: keyToRaw(topic.feeScheduleKey),
+        memo: topic.memo,
+        timestamp: timestampRangeToRaw(topic.timestamp),
+        topic_id: topic.topicId,
+        submit_key: keyToRaw(topic.submitKey),
+    }
+}
+
+/** `MirrorSchedule` → `Schedule`. A flat rename; no reshaping. */
+export function scheduleToRaw(schedule: MirrorSchedule): Schedule {
+    return {
+        admin_key: keyToRaw(schedule.adminKey),
+        consensus_timestamp: schedule.consensusTimestamp,
+        creator_account_id: schedule.creatorAccountId,
+        deleted: schedule.deleted,
+        executed_timestamp: schedule.executedTimestamp,
+        expiration_time: schedule.expirationTime,
+        memo: schedule.memo,
+        payer_account_id: schedule.payerAccountId,
+        schedule_id: schedule.scheduleId,
+        signatures: schedule.signatures.map(scheduleSignatureToRaw),
+        transaction_body: schedule.transactionBody,
+        wait_for_expiry: schedule.waitForExpiry,
+    }
+}
+
+/**
+ * The raw type narrows `type` to the `SignatureType` enum while the package
+ * keeps it an open `string`. The cast is safe in the direction that matters:
+ * the value came from the mirror node, which is what populates the enum.
+ */
+function scheduleSignatureToRaw(sig: PackageScheduleSignature): ScheduleSignature {
+    return {
+        consensus_timestamp: sig.consensusTimestamp,
+        public_key_prefix: sig.publicKeyPrefix,
+        signature: sig.signature,
+        type: sig.type as SignatureType,
+    }
+}
+
+/** `Block` (package) → `Block` (raw). Same fields, camel → snake. */
+export function blockToRaw(block: PackageBlock): Block {
+    return {
+        count: block.count,
+        gas_used: block.gasUsed,
+        hapi_version: block.hapiVersion ?? undefined,
+        hash: block.hash,
+        logs_bloom: block.logsBloom,
+        name: block.name,
+        number: block.number,
+        previous_hash: block.previousHash,
+        size: block.size,
+        timestamp: timestampRangeToRaw(block.timestamp),
+    }
+}
+
+/**
+ * The package models a validity range as always-present with a nullable `to`;
+ * the raw type makes both ends `| undefined`. Absent becomes `{from: undefined,
+ * to: undefined}` rather than a missing object, because the raw field is not
+ * optional and callers index into it.
+ */
+function timestampRangeToRaw(
+    range: EffectiveTimestampRange | undefined,
+): TimestampRange {
+    return {
+        from: range?.from,
+        to: range?.to,
+    }
+}
+
+/**
+ * `MirrorContractDetail` → `ContractResponse`.
+ *
+ * The two type hierarchies line up: the package's `MirrorContractDetail extends
+ * MirrorContract` with the two bytecode fields, exactly as the raw
+ * `ContractResponse extends Contract` does.
+ */
+export function contractToRaw(contract: MirrorContractDetail): ContractResponse {
+    return {
+        admin_key: keyToRaw(contract.adminKey),
+        auto_renew_account: contract.autoRenewAccount ?? null,
+        auto_renew_period: contract.autoRenewPeriod,
+        bytecode: contract.bytecode,
+        contract_id: contract.contractId,
+        created_timestamp: contract.createdTimestamp,
+        deleted: contract.deleted,
+        evm_address: contract.evmAddress,
+        expiration_timestamp: contract.expirationTimestamp,
+        file_id: contract.fileId,
+        max_automatic_token_associations: contract.maxAutomaticTokenAssociations ?? null,
+        memo: contract.memo,
+        obtainer_id: contract.obtainerId,
+        proxy_account_id: contract.proxyAccountId,
+        runtime_bytecode: contract.runtimeBytecode ?? null,
+        timestamp: timestampRangeToRaw(contract.timestamp),
+
+        // `nonce` is optional on the raw type, so absent means *no key*. The
+        // package declares it `number | null` but its converter passes the raw
+        // value through, so an omitted wire key arrives as `undefined` — hence
+        // testing both. Emitting `nonce: undefined` would put the key back with
+        // a fabricated value, which the fidelity harness rejects.
+        ...(contract.nonce !== null && contract.nonce !== undefined
+            && {nonce: contract.nonce}),
+
+        // `permanent_removal` is only meaningful on a deleted contract, and the
+        // mirror node omits it otherwise. Emitting `null` would add a key the
+        // wire never sent — observable via `toStrictEqual` against a fixture,
+        // which is exactly how ContractByIdCache.spec caught it.
+        //
+        // Only `undefined` means absent: the converter passes the raw value
+        // through, so an explicit `permanent_removal: null` on the wire arrives
+        // as null and must be preserved. Dropping that too would be the
+        // opposite error — losing a key the node did send.
+        ...(contract.permanentRemoval !== undefined
+            && {permanent_removal: contract.permanentRemoval}),
+    }
 }

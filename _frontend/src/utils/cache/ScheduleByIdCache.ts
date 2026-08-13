@@ -2,7 +2,9 @@
 
 import {Schedule} from "@/schemas/MirrorNodeSchemas";
 import {EntityCache} from "@/utils/cache/base/EntityCache";
-import axios from "axios";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {scheduleToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class ScheduleByIdCache extends EntityCache<string, Schedule | null> {
 
@@ -15,10 +17,10 @@ export class ScheduleByIdCache extends EntityCache<string, Schedule | null> {
     protected async load(scheduleId: string): Promise<Schedule | null> {
         let result: Promise<Schedule | null>
         try {
-            const response = await axios.get<Schedule>("api/v1/schedules/" + scheduleId)
-            result = Promise.resolve(response.data)
+            const entity = await mirrorRepositories().scheduleRepository.findById(scheduleId)
+            result = Promise.resolve(scheduleToRaw(entity))
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = Promise.resolve(null)
             } else {
                 throw error

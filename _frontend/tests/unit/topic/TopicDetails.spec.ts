@@ -19,7 +19,7 @@ import {
 import MockAdapter from "axios-mock-adapter";
 import Oruga from "@oruga-ui/oruga-next";
 import {HMSF} from "@/utils/HMSF";
-import {fetchGetURLs} from "../MockUtils";
+import {fetchGetURLs, drainRequests} from "../MockUtils";
 import DashboardCardV2 from "@/components/DashboardCardV2.vue";
 import FixedFeeTable from "@/components/token/FixedFeeTable.vue";
 import {networkConfigKey} from "@/AppKeys.ts";
@@ -243,8 +243,8 @@ describe("TopicDetails.vue", () => {
             .toBe("66:06:30.0653 PMJan 13, 2022, UTCbackgroundMessage")
 
         expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/topics/" + testTopic1,
             "api/v1/topics/" + testTopic1 + "/messages",
+            "api/v1/topics/" + testTopic1,
         ])
 
         const testTopic2 = SAMPLE_TOPIC_DUDE_MESSAGES.messages[0].topic_id
@@ -261,8 +261,8 @@ describe("TopicDetails.vue", () => {
             .toBe("16:05:45.8654 PMJan 13, 2022, UTC  ~T��_New message_1")
 
         expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/topics/" + testTopic1,
             "api/v1/topics/" + testTopic1 + "/messages",
+            "api/v1/topics/" + testTopic1,
             "api/v1/topics/" + testTopic2,
             "api/v1/topics/" + testTopic2 + "/messages",
         ])

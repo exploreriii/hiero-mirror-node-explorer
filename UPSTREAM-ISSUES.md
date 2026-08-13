@@ -121,6 +121,43 @@ sdk-automations' bare names, so no already-labelled issue has to be touched.
 
 ---
 
+## 🟡 4. `convertTokenInfo` loses `pause_status` — **blocks `TokenInfoCache`**
+
+**Filed:** [hiero-hackers/hiero-enterprise-js#189](https://github.com/hiero-hackers/hiero-enterprise-js/issues/189)
+
+**Impact: high — this is real data loss, and the only thing blocking Wave 1's
+token cache.** Found by the fidelity gate (MIGRATION-PLAN.md §6.1), exactly the
+class of defect it exists to catch.
+
+`convertTokenInfo` does `paused: raw.pause_status === "PAUSED"` and preserves
+`pause_status` nowhere. The mirror node's three-state value collapses to a
+boolean, so **`NOT_APPLICABLE` and `UNPAUSED` become indistinguishable** — the
+fact that a token has no pause key at all is destroyed.
+
+This fork renders the distinction explicitly, in
+`TokenDetails_Summary.vue:155-157`:
+
+```vue
+<StringValue v-if="tokenInfo?.pause_status === 'NOT_APPLICABLE'" .../>
+<StringValue v-else :string-value="tokenInfo?.pause_status"/>
+```
+
+Through the package, a token with no pause key would render "UNPAUSED" —
+a visibly wrong statement about the token. `RejectTokenGroupController.ts:190`
+also reads `pause_status`, though only for `=== 'PAUSED'`, which survives.
+
+**Consequence for the migration:** `TokenInfoCache` is **deliberately not
+migrated**. Topic, schedule, block and contract all round-trip faithfully and
+shipped; token waits for the upstream fix. Do not work around it by inferring
+the status from `pauseKey` — that answers a different question and would put
+fabricated data in front of users.
+
+**Watch for the same pattern** in `freeze_status` and `kyc_status` on token
+relationships (Wave 2): both are three-state with a `NOT_APPLICABLE` member, and
+`FreezeStatusView.vue:49` already branches on it.
+
+---
+
 ## Explicitly *not* upstream bugs
 
 Kept here so the log stays trustworthy and we do not file noise.

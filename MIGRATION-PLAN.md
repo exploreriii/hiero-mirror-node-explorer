@@ -16,9 +16,16 @@ filed rather than worked around and forgotten.
 > algorithm via `MirrorKey`, `alias`/`proxy_account_id`/fee timestamps added),
 > account-lookup ergonomics (`findAccount` / `findByAlias` / `findByEvmAddress`),
 > bidirectional pagination (`KeysetPaginator`), and a field-drift guard proving
-> the converters are faithful. Nothing on the package blocks this work.
+> the converters are faithful.
 >
-> **Every package bug found while starting Phase 0 is now fixed and released.**
+> ⛔ **One open package defect now blocks a cache.**
+> [#189](https://github.com/hiero-hackers/hiero-enterprise-js/issues/189) —
+> `convertTokenInfo` collapses `pause_status` to a boolean, so `NOT_APPLICABLE`
+> and `UNPAUSED` are indistinguishable. This fork renders that distinction, so
+> **`TokenInfoCache` is deliberately not migrated** until it is fixed. Every
+> other Wave 1 entity shipped. See [`UPSTREAM-ISSUES.md`](./UPSTREAM-ISSUES.md).
+>
+> **Every package bug found while starting Phase 0 is fixed and released.**
 > All four shipped in v0.2.0; none blocks any wave.
 >
 > - [#137](https://github.com/hiero-hackers/hiero-enterprise-js/issues/137) —
@@ -235,7 +242,7 @@ is a copy of that template.
 | Wave | Entities (caches → repo) | Notes |
 |---|---|---|
 | **0 — reference** ✅ | Account (`AccountBy{Id,Address,Alias}Cache` → `findAccount`) | **done.** All three use `findAccount`, not the validating wrappers — see below |
-| 1 — leaf singles | Token (`TokenInfoCache`), Contract (`ContractBy{Id,Address}Cache`), Block (`BlockBy{Nb,Hash,Ts}Cache`), Schedule (`ScheduleByIdCache`), Topic (`TopicByIdCache`) | 1:1 `findById`; easiest |
+| 1 — leaf singles 🟦 | **Done except token:** Contract (`ContractBy{Id,Address}Cache`), Block (`BlockBy{Nb,Hash,Ts}Cache`), Schedule (`ScheduleByIdCache`), Topic (`TopicByIdCache`). `TokenInfoCache` **blocked** by [#189](https://github.com/hiero-hackers/hiero-enterprise-js/issues/189) — `pause_status` data loss | 1:1 `findById` |
 | 2 — tables (Phase 3 pays off) | Transactions (`Transaction*` caches + `TransactionTableController*`), account tokens (`TokenRelationshipCache`), NFTs (`NftCollectionCache`, `NftBySerialCache`), token holders | `KeysetPaginator` |
 | 3 — contracts/EVM | results (`ContractResultBy*`), logs (`ContractResultsLogsByContractIdCache`), state (`LogicContractCache`), actions, `contracts/call` (`ERCUtils`, `ContractCallBuilder`) | richest field set |
 | 4 — network | nodes (`NodeCache`), stake (`StakeCache`), fees (`NetworkFeesCache`), exchange rate (`HbarPriceCache`), supply, registered nodes (`RegisteredNodeCache`) | small |
@@ -309,6 +316,24 @@ optional field, the adapter emits `null`. That is invisible to a component
 reading the value or testing it for truthiness, but **not** to one testing
 `!== undefined` — `null !== undefined` is `true`, so such a guard flips.
 
+**Prefer omitting over null-filling.** Wave 1 showed the allowlist is a last
+resort, not a first move. Where a raw field can be made optional, the adapter
+should emit *no key* when the wire sent none — exact fidelity, no allowance
+needed. `permanent_removal`, `nonce`, `custom_fees` and `fee_exempt_key_list`
+were all moved to omission, and `ContractByIdCache.spec` caught the first: it
+asserts `toStrictEqual` against a wire fixture, so an invented
+`permanent_removal: null` failed immediately.
+
+The distinction that matters when omitting: **only `undefined` means absent.**
+The package's converters pass raw values through, so an explicit `null` on the
+wire arrives as `null` and must be preserved — dropping that is the opposite
+error, losing a key the node did send. Guard on `!== undefined`, never
+`!= null`. (Wave 1 made both mistakes in turn before settling here.)
+
+The harness also asserts that every allowed addition is **actually `null`**.
+Without that, the allowlist rubber-stamps fabricated values — it is what caught
+the adapter emitting `nonce: undefined` and a synthesised empty `custom_fees`.
+
 Before adding a field to `NULL_FILLED`, grep for that pattern:
 
 ```bash
@@ -364,6 +389,20 @@ should be the gate.
   serving both transports and **no test has to change as its cache migrates**.
   Non-mirror traffic (Sourcify, 4byte, hgraph, workers) passes to the real
   `fetch` untouched. This is test-only; nothing in `src/` depends on it.
+
+  The shim normalises two things that would otherwise force pointless test
+  churn, both learned the hard way:
+
+  1. **Absolute → relative URL.** The package builds `${baseUrl}${path}`; the
+     axios code sent a relative path, and `fetchGetURLs` reads `config.url`
+     verbatim.
+  2. **Query string → `params` object.** The package puts the query *in the
+     path* (`/api/v1/blocks?timestamp=gte:…&limit=1&order=asc`), whereas axios
+     passed a separate `params` object, so the recorded URL was the bare path.
+     Without splitting it back out, **every request-log assertion touching a
+     parameterised endpoint breaks** — that alone accounted for most of the 57
+     failures when Wave 1 first ran, and Wave 2's tables are *all*
+     parameterised.
 
 - **Requests are no longer issued synchronously.** axios invoked its adapter
   during the calling tick, so `axios-mock-adapter` recorded a request the moment
@@ -427,11 +466,11 @@ Foundation (Phase 0) is ✅ — package linked and installed, reverse-adapter,
 | Entity | Repo target | Status |
 |---|---|---|
 | Account | `findAccount` (all three caches) | 🟦 **Wave 0 complete** — `AccountBy{Id,Address,Alias}Cache` all on the package, fidelity-gated |
-| Token info | `TokenRepository.findById` | ⬜ |
-| Contract | `ContractRepository.findById` | ⬜ |
-| Block | `BlockRepository.findByHashOrNumber` | ⬜ |
-| Schedule | `ScheduleRepository.findById` | ⬜ |
-| Topic + messages | `TopicRepository.*` | ⬜ |
+| Token info | `TokenRepository.findById` | ⛔ **blocked** — [#189](https://github.com/hiero-hackers/hiero-enterprise-js/issues/189) loses `pause_status` (`NOT_APPLICABLE` vs `UNPAUSED`) |
+| Contract | `ContractRepository.findById` | 🟦 both caches migrated, fidelity-gated |
+| Block | `BlockRepository.findByHashOrNumber` | 🟦 all three caches migrated (`ByTs` uses `list` + `RangeFilter`) |
+| Schedule | `ScheduleRepository.findById` | 🟦 migrated, fidelity-gated |
+| Topic + messages | `TopicRepository.*` | 🟦 `TopicByIdCache` migrated; messages are Wave 2 |
 | Transactions (+ tables) | `TransactionRepository` + `KeysetPaginator` | ⬜ |
 | Account tokens / NFTs | `AccountRepository.findTokens` / `NftRepository.*` | ⬜ |
 | Token holders | `TokenRepository.findHolders` | ⬜ |

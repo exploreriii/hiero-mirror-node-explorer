@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {EntityCache} from "@/utils/cache/base/EntityCache"
-import {Block, BlocksResponse} from "@/schemas/MirrorNodeSchemas";
-import axios from "axios";
+import {Block} from "@/schemas/MirrorNodeSchemas";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {blockToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class BlockByTsCache extends EntityCache<string, Block | null> {
 
@@ -15,22 +17,20 @@ export class BlockByTsCache extends EntityCache<string, Block | null> {
     protected async load(timestamp: string): Promise<Block | null> {
         let result: Promise<Block | null>
 
-        // timestamp=gte:1598572646.192587000&order=asc&limit=1
-
-        const params = {} as {
-            timestamp: string
-            limit: number
-            order: string
-        }
-        params.timestamp = 'gte:' + timestamp
-        params.limit = 1
-        params.order = 'asc'
+        // The first block at or after `timestamp` — previously hand-built as
+        // `timestamp=gte:<ts>&order=asc&limit=1`. The package expresses the
+        // operator as a `RangeFilter` instead of a string prefix, which is the
+        // same query without the manual `'gte:' +` concatenation.
         try {
-            const response = await axios.get<BlocksResponse>("api/v1/blocks", {params: params})
-            const blocks = response.data.blocks ?? []
-            result = Promise.resolve(blocks.length >= 1 ? blocks[0] : null)
+            const page = await mirrorRepositories().blockRepository.list({
+                timestamp: {gte: timestamp},
+                limit: 1,
+                order: "asc",
+            })
+            const blocks = page.data
+            result = Promise.resolve(blocks.length >= 1 ? blockToRaw(blocks[0]) : null)
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = Promise.resolve(null)
             } else {
                 throw error

@@ -70,9 +70,9 @@ describe("TransactionDetails.vue", () => {
             "api/v1/network/nodes",
             "api/v1/schedules/" + SCHEDULE_ID,
             "api/v1/transactions",
+            "api/v1/transactions",
             "api/v1/contracts/" + SCHEDULE.payer_account_id,
             "api/v1/contracts/" + SCHEDULE.creator_account_id,
-            "api/v1/transactions",
         ])
 
         expect(wrapper.text()).toMatch(RegExp("Schedule " + SCHEDULE_ID + " EXECUTED"))

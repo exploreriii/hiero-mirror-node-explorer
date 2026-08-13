@@ -2,8 +2,10 @@
 
 import {ContractResponse} from "@/schemas/MirrorNodeSchemas";
 import {EntityCache} from "@/utils/cache/base/EntityCache";
-import axios from "axios";
 import {ContractByIdCache} from "@/utils/cache/ContractByIdCache";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {contractToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class ContractByAddressCache extends EntityCache<string, ContractResponse | null> {
 
@@ -27,11 +29,12 @@ export class ContractByAddressCache extends EntityCache<string, ContractResponse
     protected async load(address: string): Promise<ContractResponse | null> {
         let result: Promise<ContractResponse | null>
         try {
-            const response = await axios.get<ContractResponse>("api/v1/contracts/" + address)
-            result = Promise.resolve(response.data)
-            ContractByIdCache.instance.updateWithContractResponse(response.data)
+            const contract = contractToRaw(
+                await mirrorRepositories().contractRepository.findById(address))
+            result = Promise.resolve(contract)
+            ContractByIdCache.instance.updateWithContractResponse(contract)
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = Promise.resolve(null)
             } else {
                 throw error
