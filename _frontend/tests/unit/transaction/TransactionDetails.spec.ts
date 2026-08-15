@@ -47,7 +47,7 @@ import {HMSF} from "@/utils/HMSF";
 import {TransactionID} from "@/utils/TransactionID";
 import Oruga from "@oruga-ui/oruga-next";
 import {base64Decode, byteToHex} from "@/utils/B64Utils";
-import {fetchGetURLs, drainRequests} from "../MockUtils";
+import {drainRequests, expectSameRequests, fetchGetURLs} from "../MockUtils";
 import router from "@/utils/RouteManager.ts";
 import TransactionDetails_Summary from "@/pages/TransactionDetails_Summary.vue";
 import TransactionDetails_Result from "@/pages/TransactionDetails_Result.vue";
@@ -108,7 +108,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.text())
 
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -232,7 +232,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/transactions",
             "api/v1/network/fees",
             "api/v1/contracts/results",
@@ -333,7 +333,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/transactions/" + transactionHash,
             "api/v1/network/fees",
             "api/v1/contracts/results",
@@ -405,7 +405,7 @@ describe("TransactionDetails.vue", () => {
 
         await flushPromises()
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -657,7 +657,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -740,7 +740,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -821,7 +821,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -896,7 +896,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -969,7 +969,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1037,7 +1037,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1320,12 +1320,16 @@ describe("TransactionDetails.vue", () => {
             },
         });
 
+        // Only the axios-dispatched request is visible synchronously at
+        // mount; the transaction lookup goes through the package's rate gate
+        // and lands a tick later (same pattern as AdminKeyDetails.spec).
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/nodes",
-            "api/v1/transactions",
         ])
 
         await flushPromises()
+
+        expect(fetchGetURLs(mock)).toContain("api/v1/transactions")
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
@@ -1579,7 +1583,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.text())
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1720,7 +1724,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1782,7 +1786,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",

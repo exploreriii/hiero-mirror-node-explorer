@@ -523,7 +523,10 @@ export function transactionToRaw(tx: TransactionInfo): Transaction {
         transfers: tx.transfers.map((t) => ({
             account: t.accountId,
             amount: Number(t.amount),
-            is_approval: t.isApproval,
+            // The package declares isApproval required, but its converter
+            // passes the wire value through — and the wire omits it. Emitting
+            // `is_approval: undefined` is present-and-absent's fourth bite.
+            ...(t.isApproval !== undefined && {is_approval: t.isApproval}),
         })),
         valid_start_timestamp: tx.validStartTimestamp,
 

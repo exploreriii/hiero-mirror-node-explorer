@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {EntityCache} from "@/utils/cache/base/EntityCache"
-import {Transaction, TransactionByIdResponse} from "@/schemas/MirrorNodeSchemas";
-import axios from "axios";
+import {Transaction} from "@/schemas/MirrorNodeSchemas";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {transactionToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class TransactionByHashCache extends EntityCache<string, Transaction | null> {
 
@@ -32,11 +34,17 @@ export class TransactionByHashCache extends EntityCache<string, Transaction | nu
     protected async load(transactionHash: string): Promise<Transaction | null> {
         let result: Promise<Transaction | null>
         try {
-            const response = await axios.get<TransactionByIdResponse>("api/v1/transactions/" + transactionHash)
-            const transactions = response.data?.transactions ?? []
-            result = Promise.resolve(transactions.length >= 1 ? transactions[0] : null)
+            // `findById` hits the same `/transactions/{idOrHash}` path and, like
+            // the axios code, keeps only the first row. The two disagree on the
+            // *empty* list — axios saw `{transactions: []}` and returned null,
+            // the package raises a NotFound MirrorError — but `isMirrorNotFound`
+            // below folds that back to the same null, so the observable
+            // behaviour is unchanged.
+            const transaction = await mirrorRepositories().transactionRepository
+                .findById(transactionHash)
+            result = Promise.resolve(transactionToRaw(transaction))
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = Promise.resolve(null)
             } else {
                 throw error

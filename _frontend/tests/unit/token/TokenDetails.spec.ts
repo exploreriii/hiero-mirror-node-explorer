@@ -31,7 +31,7 @@ import FractionalFeeTable from "@/components/token/FractionalFeeTable.vue";
 import RoyaltyFeeTable from "@/components/token/RoyaltyFeeTable.vue";
 import {TransactionID} from "@/utils/TransactionID";
 import TokenFeesSection from "@/components/token/TokenFeesSection.vue";
-import {fetchGetURLs, drainRequests} from "../MockUtils";
+import {drainRequests, expectSameRequests, fetchGetURLs} from "../MockUtils";
 import {networkConfigKey} from "@/AppKeys.ts";
 import PageHeader from "@/components/page/header/PageHeader.vue";
 import NotificationBanner from "@/components/NotificationBanner.vue";
@@ -84,7 +84,7 @@ describe("TokenDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/tokens/" + SAMPLE_TOKEN.token_id,
             "api/v1/network/nodes",
@@ -594,7 +594,7 @@ describe("TokenDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/tokens/" + SAMPLE_TOKEN.token_id,
             "api/v1/network/exchangerate",
@@ -676,7 +676,7 @@ describe("TokenDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/tokens/" + SAMPLE_NONFUNGIBLE.token_id,
             "api/v1/network/exchangerate",
@@ -750,7 +750,7 @@ describe("TokenDetails.vue", () => {
         await drainRequests()
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/tokens/" + SAMPLE_TOKEN_WITHOUT_KEYS.token_id,
             "api/v1/network/nodes",
@@ -814,7 +814,7 @@ describe("TokenDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/tokens/" + SAMPLE_TOKEN.token_id,
             SAMPLE_PUBLIC_LABELS_URL,

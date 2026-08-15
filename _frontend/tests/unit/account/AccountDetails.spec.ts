@@ -36,7 +36,7 @@ import {TransactionID} from "@/utils/TransactionID";
 import TransactionFilterSelect from "@/components/transaction/TransactionFilterSelect.vue";
 import {NetworkConfig} from "@/config/NetworkConfig.ts";
 import {networkConfigKey} from "@/AppKeys.ts";
-import {fetchGetURLs, drainRequests} from "../MockUtils";
+import {drainRequests, expectSamePageRequests, expectSameRequests, fetchGetURLs} from "../MockUtils";
 import PageHeader from "@/components/page/header/PageHeader.vue";
 import router, {routeManager} from "@/utils/RouteManager.ts";
 import AccountDetails_Operations from "@/pages/AccountDetails_Operations.vue";
@@ -77,7 +77,7 @@ describe("AccountDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
@@ -149,7 +149,7 @@ describe("AccountDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
@@ -251,7 +251,7 @@ describe("AccountDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/rewards?limit=1",
@@ -379,7 +379,7 @@ describe("AccountDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
@@ -506,7 +506,7 @@ describe("AccountDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT_DELETED.account,
@@ -563,7 +563,7 @@ describe("AccountDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT_STAKING_NODE.account,
@@ -637,7 +637,7 @@ describe("AccountDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSamePageRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT_STAKING_ACCOUNT.account,
@@ -709,7 +709,7 @@ describe("AccountDetails.vue", () => {
         await drainRequests()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSamePageRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account,

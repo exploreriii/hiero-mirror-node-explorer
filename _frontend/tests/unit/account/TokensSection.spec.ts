@@ -19,7 +19,7 @@ import Oruga from "@oruga-ui/oruga-next";
 import TokensSection from "@/components/token/TokensSection.vue";
 import Tabs from "@/components/Tabs.vue";
 import {HMSF} from "@/utils/HMSF.ts";
-import {fetchGetURLs} from "../MockUtils";
+import {expectSameRequests, fetchGetURLs} from "../MockUtils";
 import router from "@/utils/RouteManager.ts";
 
 /*
@@ -85,7 +85,7 @@ describe("TokensSection.vue", () => {
 
     afterAll(() => {
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/nfts",
             "api/v1/tokens",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account + "/airdrops/pending",

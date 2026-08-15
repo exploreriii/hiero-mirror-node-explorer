@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {EntityCache} from "@/utils/cache/base/EntityCache"
-import {Transaction, TransactionResponse} from "@/schemas/MirrorNodeSchemas";
-import axios from "axios";
+import {Transaction} from "@/schemas/MirrorNodeSchemas";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {transactionToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class TransactionByTsCache extends EntityCache<string, Transaction | null> {
 
@@ -31,15 +33,19 @@ export class TransactionByTsCache extends EntityCache<string, Transaction | null
 
     protected async load(timestamp: string): Promise<Transaction | null> {
         let result: Promise<Transaction | null>
-        const params = {
-            timestamp: timestamp
-        }
         try {
-            const response = await axios.get<TransactionResponse>("api/v1/transactions", {params: params})
-            const transactions = response.data.transactions ?? []
-            result = Promise.resolve(transactions.length >= 1 ? transactions[0] : null)
+            // A bare string is the equality form (TimestampFilter = string |
+            // TimestampRange) and serialises as `timestamp=<ts>`, exactly what
+            // the axios call sent. `{eq: ts}` would emit `timestamp=eq:<ts>`,
+            // a different request.
+            const page = await mirrorRepositories().transactionRepository.find({
+                timestamp,
+            })
+            const transactions = page.data
+            result = Promise.resolve(
+                transactions.length >= 1 ? transactionToRaw(transactions[0]) : null)
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = Promise.resolve(null)
             } else {
                 throw error

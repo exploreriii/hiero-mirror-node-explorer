@@ -1312,6 +1312,7 @@ export const SAMPLE_CONTRACT_CALL_TRANSACTION = {
     "max_fee": "0",
     "memo_base64": "",
     "name": "CONTRACTCALL",
+    "nft_transfers": [],
     "node": null,
     "nonce": 2,
     "parent_consensus_timestamp": "1662623752.949648608",

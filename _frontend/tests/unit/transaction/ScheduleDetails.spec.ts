@@ -10,7 +10,7 @@ import MockAdapter from "axios-mock-adapter";
 import {HMSF} from "@/utils/HMSF";
 import {TransactionID} from "@/utils/TransactionID";
 import Oruga from "@oruga-ui/oruga-next";
-import {fetchGetURLs} from "../MockUtils";
+import {expectSameRequests, fetchGetURLs} from "../MockUtils";
 import ScheduleDetails from "@/pages/ScheduleDetails.vue";
 import router from "@/utils/RouteManager.ts";
 
@@ -66,7 +66,7 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/schedules/" + SCHEDULE_ID,
             "api/v1/transactions",

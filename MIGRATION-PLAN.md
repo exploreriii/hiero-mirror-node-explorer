@@ -437,9 +437,22 @@ should be the gate.
   later (`AccountDetails.spec.ts`, 9 assertions).
 
   Neither is a regression — the synchronous timing was an axios implementation
-  detail these tests happened to encode. Fix by asserting the migrated request
-  after a `flushPromises()` (`toContain`), and by reordering exact-sequence
-  expectations. Expect a handful of these per wave.
+  detail these tests happened to encode.
+
+  **Policy (adopted after three waves of hand-reordering):** convert affected
+  sites to `expectSameRequests(mock, [...])` from `tests/unit/MockUtils.ts`. It
+  compares the request log as a **multiset** — these exact requests, none
+  missing, none extra, duplicates counted — and stops pinning the interleaving,
+  which was never a real guarantee. The multiset form preserves the signal that
+  has actually caught bugs (a failed lookup means a *missing* request; the
+  `timestamp: {eq: ...}` serialisation bug surfaced exactly that way). Convert
+  only sites the migration churns, not wholesale.
+
+  **Diagnostic discipline before editing any assertion:** compare the expected
+  and received array *lengths* first. Same length ⇒ reordering, use the helper.
+  Received shorter ⇒ requests are missing — that is a real bug in the migration,
+  and no assertion may be touched until it is explained. (Learned by
+  blind-reordering specs that were failing for a real reason.)
 
 - **What the adapter must preserve, learned the hard way.** `toStrictEqual`
   against a wire fixture distinguishes *absent* from *present-and-`undefined`*.
