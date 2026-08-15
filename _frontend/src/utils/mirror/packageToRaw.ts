@@ -20,12 +20,19 @@ import type {
     Balance,
     Block,
     Key,
+    ChunkInfo,
+    CustomFees,
+    FractionAmount,
     ContractResponse,
     Schedule,
     ScheduleSignature,
     TimestampRange,
+    NftTransfer,
     TokenBalance,
+    TokenInfo,
+    Transaction,
     Topic,
+    TopicMessage,
 } from "@/schemas/MirrorNodeSchemas"
 import {SignatureType} from "@/schemas/MirrorNodeSchemas"
 import type {
@@ -35,7 +42,15 @@ import type {
     MirrorContractDetail,
     MirrorKey,
     MirrorSchedule,
+    MirrorTokenInfo,
+    MirrorFixedFee as PackageFixedFee,
+    MirrorFractionalFee as PackageFractionalFee,
+    MirrorRoyaltyFee as PackageRoyaltyFee,
     MirrorTopicInfo,
+    MirrorTopicMessage,
+    TransactionInfo,
+    NftTransferInfo as PackageNftTransfer,
+    ChunkInfo as PackageChunkInfo,
     ScheduleSignature as PackageScheduleSignature,
     TokenBalance as PackageTokenBalance,
 } from "@hiero-hackers/enterprise-mirror"
@@ -306,4 +321,239 @@ export function contractToRaw(contract: MirrorContractDetail): ContractResponse 
         ...(contract.permanentRemoval !== undefined
             && {permanent_removal: contract.permanentRemoval}),
     }
+}
+
+// ---------------------------------------------------------------------------
+//                       Wave 2 — table row adapters
+// ---------------------------------------------------------------------------
+
+/**
+ * `MirrorTopicMessage` → raw `TopicMessage`.
+ *
+ * Note `payer_account_id`: the raw interface does not declare it, but the
+ * mirror node sends it and `axios.get` handed components whatever JSON arrived.
+ * A declared type is not the contract here — the wire is — so it is carried
+ * through. The fidelity harness compares against real payloads, which is what
+ * surfaces fields like this.
+ */
+export function topicMessageToRaw(message: MirrorTopicMessage): TopicMessage {
+    return {
+        chunk_info: chunkInfoToRaw(message.chunkInfo),
+        consensus_timestamp: message.consensusTimestamp,
+        topic_id: message.topicId,
+        message: message.message,
+        running_hash: message.runningHash,
+        // The package widens the sequence number to a string; the raw type is a
+        // number, as with every other count.
+        sequence_number: Number(message.sequenceNumber),
+        ...(message.runningHashVersion !== undefined && {
+            running_hash_version: message.runningHashVersion,
+        }),
+        ...(message.payerAccountId !== undefined && {
+            payer_account_id: message.payerAccountId,
+        }),
+    } as TopicMessage
+}
+
+/**
+ * Nested transaction id un-flattens back to snake_case.
+ *
+ * `initialTransactionId` is itself nullable upstream — a chunked message whose
+ * initiating transaction the node did not report — so absence propagates rather
+ * than being papered over with an empty object.
+ */
+function chunkInfoToRaw(chunk: PackageChunkInfo | null | undefined): ChunkInfo | null {
+    if (chunk === null || chunk === undefined) return null
+    const txId = chunk.initialTransactionId
+    return {
+        ...(txId !== null && txId !== undefined && {
+            initial_transaction_id: {
+                account_id: txId.accountId,
+                nonce: txId.nonce,
+                scheduled: txId.scheduled,
+                transaction_valid_start: txId.transactionValidStart,
+            },
+        }),
+        number: chunk.number,
+        total: chunk.total,
+    } as ChunkInfo
+}
+
+/**
+ * `MirrorTokenInfo` → raw `TokenInfo`.
+ *
+ * Unblocked by hiero-hackers/hiero-enterprise-js#189: `pause_status` is a
+ * three-state value (`NOT_APPLICABLE` / `PAUSED` / `UNPAUSED`) and the package
+ * used to collapse it to a boolean, losing the "has no pause key" case that
+ * `TokenDetails_Summary.vue:155` renders. `pauseStatus` now carries it, so this
+ * adapter can be faithful — before v0.3.0 it could not have been.
+ */
+export function tokenToRaw(token: MirrorTokenInfo): TokenInfo {
+    return {
+        admin_key: keyToRaw(token.adminKey),
+        auto_renew_account: token.autoRenewAccount ?? null,
+        auto_renew_period: token.autoRenewPeriod ?? null,
+        created_timestamp: token.createdTimestamp ?? "",
+        // The raw type carries decimals as a string; the package parses it.
+        decimals: String(token.decimals),
+        deleted: token.deleted,
+        expiry_timestamp: token.expirationTimestamp ?? null,
+        fee_schedule_key: keyToRaw(token.feeScheduleKey),
+        freeze_default: token.freezeDefault ?? false,
+        freeze_key: keyToRaw(token.freezeKey),
+        initial_supply: token.initialSupply ?? "0",
+        kyc_key: keyToRaw(token.kycKey),
+        max_supply: token.maxSupply,
+        metadata: token.metadata ?? "",
+        metadata_key: keyToRaw(token.metadataKey),
+        modified_timestamp: token.modifiedTimestamp ?? "",
+        name: token.name,
+        memo: token.memo ?? "",
+        pause_key: keyToRaw(token.pauseKey),
+        // `paused` alone cannot distinguish NOT_APPLICABLE from UNPAUSED.
+        pause_status: token.pauseStatus ?? (token.paused ? "PAUSED" : "UNPAUSED"),
+        supply_key: keyToRaw(token.supplyKey),
+        supply_type: token.supplyType ?? "",
+        symbol: token.symbol,
+        token_id: token.tokenId,
+        total_supply: token.totalSupply,
+        treasury_account_id: token.treasuryAccountId,
+        type: token.type,
+        wipe_key: keyToRaw(token.wipeKey),
+        custom_fees: customFeesToRaw(token),
+    } as TokenInfo
+}
+
+/**
+ * Re-split the package's flat `customFees[]` discriminated union back into the
+ * wire's three sibling arrays.
+ *
+ * `fixed_fees` is always present on the wire; `fractional_fees` and
+ * `royalty_fees` appear per token kind (fungible / non-fungible). Emitting the
+ * two conditional arrays only when the package saw fees of that kind keeps the
+ * absent case absent rather than inventing `[]`.
+ */
+function customFeesToRaw(token: MirrorTokenInfo): CustomFees {
+    const fees = token.customFees ?? []
+    const fractional = fees.filter((f): f is PackageFractionalFee => f.type === "fractional")
+    const royalty = fees.filter((f): f is PackageRoyaltyFee => f.type === "royalty")
+
+    return {
+        created_timestamp: token.customFeesCreatedTimestamp ?? "",
+        fixed_fees: fees
+            .filter((f): f is PackageFixedFee => f.type === "fixed")
+            .map((f) => ({
+                all_collectors_are_exempt: f.allCollectorsAreExempt,
+                amount: Number(f.amount),
+                collector_account_id: f.collectorAccountId,
+                denominating_token_id: f.denominatingTokenId ?? null,
+            })),
+        ...(fractional.length > 0 && {
+            fractional_fees: fractional.map((f) => ({
+                all_collectors_are_exempt: f.allCollectorsAreExempt,
+                amount: fractionToRaw(f.numerator, f.denominator),
+                collector_account_id: f.collectorAccountId,
+                denominating_token_id: f.denominatingTokenId ?? null,
+                // Omitted on the wire when unset, and the UI renders that as
+                // "None" — defaulting to 0/false would show a fee bound that
+                // does not exist (TokenDetails.spec asserts "None" + "None").
+                ...(f.max !== undefined && {
+                    maximum: f.max === null ? null : Number(f.max),
+                }),
+                ...(f.min !== undefined && {minimum: Number(f.min)}),
+                ...(f.netOfTransfers !== undefined && {
+                    net_of_transfers: f.netOfTransfers,
+                }),
+            })),
+        }),
+        ...(royalty.length > 0 && {
+            royalty_fees: royalty.map((f) => ({
+                all_collectors_are_exempt: f.allCollectorsAreExempt,
+                amount: fractionToRaw(f.numerator, f.denominator),
+                collector_account_id: f.collectorAccountId,
+                ...(f.fallbackFee !== undefined && {
+                    fallback_fee: {
+                        amount: Number(f.fallbackFee.amount),
+                        denominating_token_id:
+                            f.fallbackFee.denominatingTokenId ?? null,
+                    },
+                }),
+            })),
+        }),
+    } as CustomFees
+}
+
+/** The package flattens a fraction to two strings; the raw type nests numbers. */
+function fractionToRaw(numerator?: string, denominator?: string): FractionAmount {
+    return {numerator: Number(numerator ?? 0), denominator: Number(denominator ?? 0)}
+}
+
+/**
+ * `TransactionInfo` → raw `Transaction`.
+ *
+ * Unblocked by hiero-hackers/hiero-enterprise-js#193. The package decodes
+ * `memo_base64` into `memo`, and `TextDecoder` replaces invalid UTF-8 with
+ * U+FFFD — irreversibly. A memo is 100 arbitrary bytes, and this fork renders
+ * it through `BlobValue :base64="true"`, which can display the encoded string
+ * itself. `memoBase64` now carries the bytes verbatim, so this is faithful;
+ * before v0.3.0 it could not have been.
+ *
+ * Every optional field is *omitted* rather than defaulted — the wire omits them
+ * and components distinguish absent from zero (see the fractional-fee bounds in
+ * `tokenToRaw`, where defaulting rendered "0" instead of "None").
+ */
+export function transactionToRaw(tx: TransactionInfo): Transaction {
+    return {
+        charged_tx_fee: Number(tx.chargedTxFee),
+        consensus_timestamp: tx.consensusTimestamp,
+        name: tx.name as Transaction["name"],
+        nft_transfers: tx.nftTransfers.map(nftTransferToRaw),
+        result: tx.result,
+        staking_reward_transfers: tx.stakingRewardTransfers.map((t) => ({
+            account: t.accountId,
+            amount: Number(t.amount),
+        })),
+        token_transfers: tx.tokenTransfers.map((t) => ({
+            account: t.accountId,
+            amount: Number(t.amount),
+            token_id: t.tokenId,
+            ...(t.isApproval !== undefined && {is_approval: t.isApproval}),
+        })),
+        transaction_id: tx.transactionId,
+        transfers: tx.transfers.map((t) => ({
+            account: t.accountId,
+            amount: Number(t.amount),
+            is_approval: t.isApproval,
+        })),
+        valid_start_timestamp: tx.validStartTimestamp,
+
+        // `memo_base64` is the wire value; `memo` is the lossy decode (#193).
+        ...(tx.memoBase64 !== undefined && {memo_base64: tx.memoBase64}),
+        ...(tx.batchKey !== undefined && {batch_key: keyToRaw(tx.batchKey ?? undefined)}),
+        ...(tx.bytes !== undefined && {bytes: tx.bytes}),
+        ...(tx.entityId !== undefined && {entity_id: tx.entityId}),
+        ...(tx.highVolume !== undefined && {high_volume: tx.highVolume}),
+        ...(tx.maxFee !== undefined && {max_fee: tx.maxFee}),
+        ...(tx.node !== undefined && {node: tx.node}),
+        ...(tx.nonce !== undefined && {nonce: tx.nonce}),
+        ...(tx.parentConsensusTimestamp !== undefined && {
+            parent_consensus_timestamp: tx.parentConsensusTimestamp,
+        }),
+        ...(tx.scheduled !== undefined && {scheduled: tx.scheduled}),
+        ...(tx.transactionHash !== undefined && {transaction_hash: tx.transactionHash}),
+        ...(tx.validDurationSeconds !== undefined && {
+            valid_duration_seconds: tx.validDurationSeconds,
+        }),
+    } as Transaction
+}
+
+/** The package names the two NFT parties `sender`/`receiver`; the wire suffixes them. */
+function nftTransferToRaw(t: PackageNftTransfer): NftTransfer {
+    return {
+        receiver_account_id: t.receiverAccountId,
+        sender_account_id: t.senderAccountId,
+        serial_number: t.serialNumber,
+        token_id: t.tokenId,
+        ...(t.isApproval !== undefined && {is_approval: t.isApproval}),
+    } as NftTransfer
 }

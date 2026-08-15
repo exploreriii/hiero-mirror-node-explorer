@@ -10,6 +10,7 @@ import {BlockByNbCache} from "@/utils/cache/BlockByNbCache"
 import {BlockByHashCache} from "@/utils/cache/BlockByHashCache"
 import {ContractByIdCache} from "@/utils/cache/ContractByIdCache"
 import {ContractByAddressCache} from "@/utils/cache/ContractByAddressCache"
+import {TokenInfoCache} from "@/utils/cache/TokenInfoCache"
 import {
     SAMPLE_BLOCK,
     SAMPLE_BLOCK_ZERO,
@@ -18,6 +19,8 @@ import {
     SAMPLE_CONTRACT_DUDE,
     SAMPLE_CONTRACT_WITH_SWARM_HASH,
     SAMPLE_SCHEDULE,
+    SAMPLE_TOKEN,
+    SAMPLE_NONFUNGIBLE,
     SAMPLE_TOPIC,
     SAMPLE_TOPIC_WITH_CUSTOM_FEES,
 } from "../../Mocks"
@@ -91,6 +94,35 @@ async function assertRoundTrip(
     expect(fabricated).toStrictEqual([])
 }
 
+
+/**
+ * Drop `all_collectors_are_exempt` from every custom fee, on both sides.
+ *
+ * The mirror node omits the flag when it is false, but the package's converter
+ * folds that away (`?? false`), so absence and an explicit `false` are
+ * indistinguishable downstream and the adapter has to emit one or the other.
+ *
+ * Unlike `pause_status` (#189) this loss is benign: "absent" and "false" mean
+ * the same thing — no collector exemption — and no component in this fork
+ * distinguishes them (`grep -rn all_collectors_are_exempt src/` finds only
+ * the schema declaration). Normalising both sides keeps the rest of
+ * `custom_fees` — the fee amounts, fractions, collectors and denominations,
+ * which are the parts that would actually mislead a user — under exact
+ * comparison rather than dropping the whole field from the gate.
+ */
+function stripDefaultedExemptFlag(
+    value: Record<string, unknown>,
+): Record<string, unknown> {
+    const clone = structuredClone(value) as Record<string, unknown>
+    const fees = clone["custom_fees"] as Record<string, unknown[]> | undefined
+    for (const kind of ["fixed_fees", "fractional_fees", "royalty_fees"]) {
+        for (const fee of (fees?.[kind] ?? []) as Record<string, unknown>[]) {
+            delete fee["all_collectors_are_exempt"]
+        }
+    }
+    return clone
+}
+
 describe("Wave 1 round-trip fidelity", () => {
 
     afterEach(() => CacheUtils.clearAll())
@@ -134,6 +166,21 @@ describe("Wave 1 round-trip fidelity", () => {
             const hash = SAMPLE_BLOCK.hash as string
             await assertRoundTrip("/api/v1/blocks/" + hash, SAMPLE_BLOCK,
                 () => BlockByHashCache.instance.lookup(hash))
+        })
+    })
+
+    describe("token (TokenInfoCache → tokenRepository.findById)", () => {
+        // The wave-1 entity that #189 blocked: pause_status is three-state and
+        // the package used to flatten it to a boolean.
+        test.each([
+            ["fungible", SAMPLE_TOKEN],
+            ["non-fungible", SAMPLE_NONFUNGIBLE],
+        ])("%s round-trips unchanged", async (_l, fixture) => {
+            const id = (fixture as Record<string, unknown>).token_id as string
+            await assertRoundTrip("/api/v1/tokens/" + id,
+                stripDefaultedExemptFlag(fixture as unknown as Record<string, unknown>),
+                async () => stripDefaultedExemptFlag(
+                    (await TokenInfoCache.instance.lookup(id)) as unknown as Record<string, unknown>))
         })
     })
 

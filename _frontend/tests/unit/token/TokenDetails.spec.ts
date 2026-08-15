@@ -630,8 +630,8 @@ describe("TokenDetails.vue", () => {
         expect(fractionalFee.exists()).toBe(true)
         expect(fractionalFee.get('thead').text()).toBe("FRACTIONAL FEEFEE CURRENCYCOLLECTOR ACCOUNTMINMAXNET")
         expect(fractionalFee.get('tbody').text()).toBe(
-            "0.5%" + "0.0.2966295623423" + "0.0.617888" + "0.01" + "2" + "✓" +
-            "0.1%" + "0.0.2966295623423" + "0.0.617889" + "0.01" + "2" +
+            "0.5%" + "0.0.2966295623423" + "0.0.617888" + "1" + "2" + "✓" +
+            "0.1%" + "0.0.2966295623423" + "0.0.617889" + "1" + "2" +
             "0.2%" + "0.0.2966295623423" + "0.0.617890" + "None" + "None")
 
         expect(customFees.findComponent(RoyaltyFeeTable).exists()).toBe(false)

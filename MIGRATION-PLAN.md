@@ -219,8 +219,32 @@ mirror path, it reads `RouteManager.currentNetworkEntry` instead.
 - [ ] Tests green per entity.
 
 ### Phase 3 — Capabilities
+
+> **Correction from the Wave 2 spike: `KeysetPaginator` is optional, and it is
+> not what Wave 2 needs.** This plan had entangled two separate changes.
+>
+> The bidirectional cursor lives in **`RowBuffer`**, not in the 20
+> `*TableController`s. Each controller only implements
+> `load(key, operator, order, limit)` — a *single-page* query. So:
+>
+> - **Phase 1 for tables** swaps the transport inside each `load()` and leaves
+>   `RowBuffer` untouched. Paging behaviour cannot change, because the paging
+>   code does not change. Per-controller, independently testable — the same
+>   increment as Waves 0–1. **This is Wave 2.**
+> - **Adopting `KeysetPaginator`** replaces `RowBuffer` itself: one shared
+>   change affecting all 20 tables at once. That is a simplification worth
+>   taking *later*, on a stable base — not a prerequisite.
+>
+> The two surfaces line up almost exactly, which is why the swap is cheap:
+> explorer `KeyOperator`/`SortOrder` are string enums whose values
+> (`"gt"|"gte"|"lt"|"lte"`, `"asc"|"desc"`) are identical to the package's
+> string-literal unions, and `operator + ":" + key` becomes
+> `{field: {[operator]: key}}`. `utils/mirror/MirrorQueries.ts` holds the two
+> compile-time bridges (`keyFilter`, `sortOrder`); there is no runtime
+> behaviour in them to get wrong.
+
 - [ ] `*TableController`s → `KeysetPaginator` (prev/next); drop bespoke cursor
-      operator-flipping and `links.next` handling.
+      operator-flipping and `links.next` handling. **Optional** — see above.
 - [ ] `AccountBy{Id,Address,Alias}Cache` → `findAccount` / `findByEvmAddress` /
       `findByAlias` (base32).
 - [ ] `ERCUtils` / `ContractCallBuilder` → `ContractRepository.call`.
@@ -243,7 +267,7 @@ is a copy of that template.
 |---|---|---|
 | **0 — reference** ✅ | Account (`AccountBy{Id,Address,Alias}Cache` → `findAccount`) | **done.** All three use `findAccount`, not the validating wrappers — see below |
 | 1 — leaf singles 🟦 | **Done except token:** Contract (`ContractBy{Id,Address}Cache`), Block (`BlockBy{Nb,Hash,Ts}Cache`), Schedule (`ScheduleByIdCache`), Topic (`TopicByIdCache`). `TokenInfoCache` **blocked** by [#189](https://github.com/hiero-hackers/hiero-enterprise-js/issues/189) — `pause_status` data loss | 1:1 `findById` |
-| 2 — tables (Phase 3 pays off) | Transactions (`Transaction*` caches + `TransactionTableController*`), account tokens (`TokenRelationshipCache`), NFTs (`NftCollectionCache`, `NftBySerialCache`), token holders | `KeysetPaginator` |
+| 2 — tables 🟦 | 20 `*TableController`s: transactions, account tokens, NFTs, token holders, allowances, contracts, topics, blocks. **Transport swap only** — `RowBuffer` keeps the cursor | repository `list`/`find` + `RangeFilter`; **not** `KeysetPaginator` |
 | 3 — contracts/EVM | results (`ContractResultBy*`), logs (`ContractResultsLogsByContractIdCache`), state (`LogicContractCache`), actions, `contracts/call` (`ERCUtils`, `ContractCallBuilder`) | richest field set |
 | 4 — network | nodes (`NodeCache`), stake (`StakeCache`), fees (`NetworkFeesCache`), exchange rate (`HbarPriceCache`), supply, registered nodes (`RegisteredNodeCache`) | small |
 | 5 — account sub-resources | balances (`BalanceCache`), allowances (Hbar/Token/Nft controllers), airdrops (`PendingAirdropCache`), hooks (`HooksByAccountIdCache`, `HookStorageByIdCache`), rewards | |

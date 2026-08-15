@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {KeyOperator, SortOrder, TableController} from "@/utils/table/TableController"
-import {TopicMessage, TopicMessagesResponse} from "@/schemas/MirrorNodeSchemas"
-import axios, {AxiosResponse} from "axios"
+import {TopicMessage} from "@/schemas/MirrorNodeSchemas"
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories"
+import {topicMessageToRaw} from "@/utils/mirror/packageToRaw"
+import {keyFilter, sortOrder} from "@/utils/mirror/MirrorQueries"
 import {ComputedRef} from "vue"
 import {Router} from "vue-router";
 import {AppStorage} from "@/AppStorage.ts";
@@ -35,21 +37,18 @@ export class TopicMessageTableController extends TableController<TopicMessage, s
     public async load(consensusTimestamp: string | null, operator: KeyOperator, order: SortOrder, limit: number): Promise<TopicMessage[] | null> {
         let result: Promise<TopicMessage[] | null>
         if (this.topicId.value !== null) {
-            const params = {} as {
-                limit: number
-                timestamp: string | undefined
-                order: string
-            }
-            params.limit = limit
-            params.order = order
-            if (consensusTimestamp != null) {
-                params.timestamp = operator + ":" + consensusTimestamp
-            }
-            const cb = (r: AxiosResponse<TopicMessagesResponse>): Promise<TopicMessage[] | null> => {
-                return Promise.resolve(r.data.messages ?? [])
-            }
-            result = axios.get<TopicMessagesResponse>(
-                "api/v1/topics/" + this.topicId.value + "/messages", {params: params}).then(cb)
+            // Phase 1: transport only. `RowBuffer` still owns the bidirectional
+            // cursor and still passes the operator it wants, so paging is
+            // unchanged; the hand-built `operator + ":" + ts` string becomes a
+            // RangeFilter.
+            const timestamp = keyFilter(operator, consensusTimestamp)
+            const page = await mirrorRepositories().topicRepository.findByTopicId(
+                this.topicId.value, {
+                    limit,
+                    order: sortOrder(order),
+                    ...(timestamp && {timestamp}),
+                })
+            result = Promise.resolve(page.data.map(topicMessageToRaw))
         } else {
             result = Promise.resolve(null)
         }

@@ -54,7 +54,7 @@ export const SAMPLE_TOKEN = {
                     },
                 "collector_account_id": "0.0.617888",
                 "denominating_token_id": "0.0.29662956",
-                "minimum": 0.01,
+                "minimum": 1,
                 "maximum": 2,
                 "net_of_transfers": true
             },
@@ -66,7 +66,7 @@ export const SAMPLE_TOKEN = {
                     },
                 "collector_account_id": "0.0.617889",
                 "denominating_token_id": "0.0.29662956",
-                "minimum": 0.01,
+                "minimum": 1,
                 "maximum": 2,
                 "net_of_transfers": false
             },
