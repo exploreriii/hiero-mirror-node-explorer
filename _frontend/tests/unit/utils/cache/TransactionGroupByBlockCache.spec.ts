@@ -23,10 +23,17 @@ describe("TransactionGroupByBlockCache", () => {
 
         mock.onGet("/api/v1/transactions").reply(((config: AxiosRequestConfig) => {
             const ts: string[] = config.params.timestamp
+            // `limit` is compared numerically because the migrated request
+            // arrives as a query *string* — the package builds one, and the
+            // fetch→axios shim in globalSetup parses it back with
+            // `URLSearchParams`, which yields strings for everything. The axios
+            // code passed a `params` object where `limit` stayed a number. The
+            // value asserted is unchanged; only its JS type is, and that is a
+            // property of the transport, not of the request.
             if (Array.isArray(ts)
                 && ts[0] === "gte:" + SAMPLE_BLOCK.timestamp!.from
                 && ts[1] === "lte:" + SAMPLE_BLOCK.timestamp!.to
-                && config.params.limit === SAMPLE_BLOCK.count) {
+                && Number(config.params.limit) === SAMPLE_BLOCK.count) {
                 return [200, SAMPLE_BLOCK_TRANSACTIONS]
             } else {
                 return [404]
@@ -121,7 +128,7 @@ describe("TransactionGroupByBlockCache", () => {
         const mock = new MockAdapter(axios as any);
         mock.onGet("/api/v1/blocks/" + SAMPLE_BLOCK.number).reply(200, bigBlock);
 
-        let capturedLimit: number | undefined
+        let capturedLimit: string | number | undefined
         mock.onGet("/api/v1/transactions").reply(((config: AxiosRequestConfig) => {
             capturedLimit = config.params.limit
             return [200, SAMPLE_BLOCK_TRANSACTIONS]
@@ -129,7 +136,9 @@ describe("TransactionGroupByBlockCache", () => {
 
         await TransactionGroupByBlockCache.instance.lookup(SAMPLE_BLOCK.number!)
         await flushPromises()
-        expect(capturedLimit).toBe(100)
+        // Numeric comparison: the cap itself is what this test is about, and it
+        // now travels as a query-string value (see the note on the first test).
+        expect(Number(capturedLimit)).toBe(100)
 
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/blocks/" + bigBlock.number!,
@@ -161,11 +170,20 @@ describe("TransactionGroupByBlockCache", () => {
         const transactions = await TransactionGroupByBlockCache.instance.lookup(SAMPLE_BLOCK.number!)
         await flushPromises()
         expect(transactions).toStrictEqual([t0, t1, t2])
-        // block fetch + first page + second page
+        // block fetch + first page + second page.
+        //
+        // The follow-up page is recorded as a bare path now. `drainTransactions`
+        // did `axios.get(links.next)` with the query string inline, so the
+        // recorded URL kept it; `collectAll` follows `next()` through the
+        // package, and the shim in globalSetup splits the query back out of
+        // *every* package request into `config.params` — which is precisely why
+        // the first page has always been logged as "api/v1/transactions" here.
+        // The second page simply joins it. Still three requests, in the same
+        // order: nothing dropped, nothing added.
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/blocks/" + block.number!,
             "api/v1/transactions",
-            "/api/v1/transactions?timestamp=gte:X&timestamp=lt:Y&limit=2",
+            "api/v1/transactions",
         ])
 
         mock.restore()

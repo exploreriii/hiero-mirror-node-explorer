@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {KeyOperator, SortOrder, TableController} from "@/utils/table/TableController";
-import {Transaction, TransactionResponse} from "@/schemas/MirrorNodeSchemas";
-import {drainTransactions} from "@/schemas/MirrorNodeUtils.ts";
+import {Transaction} from "@/schemas/MirrorNodeSchemas";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {transactionToRaw} from "@/utils/mirror/packageToRaw";
+import {keyFilter, sortOrder} from "@/utils/mirror/MirrorQueries";
+import {collectAll} from "@hiero-hackers/enterprise-mirror";
+import type {TransactionQuery} from "@hiero-hackers/enterprise-mirror";
 import {ref, Ref} from "vue";
-import axios from "axios";
 import {Router} from "vue-router";
 
 
@@ -51,33 +54,41 @@ export class TransactionTableController extends TableController<Transaction, str
     // TableController
     //
 
+    // Phase 1 of the enterprise-mirror migration (MIGRATION-PLAN.md §2):
+    // transport only. `RowBuffer` still owns the bidirectional cursor and still
+    // calls this with the operator it wants, so paging behaviour is untouched —
+    // the hand-built `operator + ":" + timestamp` string simply becomes a
+    // `RangeFilter`.
+    //
+    // Each optional filter keeps its axios guard verbatim: the empty string is
+    // this controller's "unset" for the two filters (see the constructor
+    // defaults), and `accountId` is a nullable ref. Conditional spread keeps an
+    // unset filter *absent* from the query rather than sending an empty value,
+    // which is what the `if` blocks did.
     public async load(consensusTimestamp: string | null, operator: KeyOperator,
                       order: SortOrder, limit: number): Promise<Transaction[] | null> {
 
-        const params = {} as {
-            limit: number
-            order: string
-            transactiontype: string | undefined
-            result: string | undefined
-            timestamp: string | undefined
-            "account.id": string | undefined
+        const timestamp = keyFilter(operator, consensusTimestamp)
+        const query: TransactionQuery = {
+            limit,
+            order: sortOrder(order),
+            // Both narrowings are compile-time only. The explorer types these
+            // as open strings while the package narrows them to unions of the
+            // very values the explorer's own `TransactionType` /
+            // `TransactionResult` enums hold, so the runtime value is unchanged
+            // and reaches the wire exactly as it did.
+            ...(this.transactionType != ""
+                && {transactionType: this.transactionType as TransactionQuery["transactionType"]}),
+            ...(this.transactionResult != ""
+                && {result: this.transactionResult as TransactionQuery["result"]}),
+            ...(this.accountId.value !== null && {accountId: this.accountId.value}),
+            ...(timestamp && {timestamp}),
         }
-        params.limit = limit
-        params.order = order
-        if (this.transactionType != "") {
-            params.transactiontype = this.transactionType
-        }
-        if (this.transactionResult != "") {
-            params.result = this.transactionResult
-        }
-        if (this.accountId.value !== null) {
-            params["account.id"] = this.accountId.value
-        }
-        if (consensusTimestamp !== null) {
-            params.timestamp = operator + ":" + consensusTimestamp
-        }
-        const r = await axios.get<TransactionResponse>("api/v1/transactions", {params: params})
-        const result = await drainTransactions(r.data, limit)
+        const page = await mirrorRepositories().transactionRepository.find(query)
+        // `collectAll(page, {maxItems: limit})` is `drainTransactions(r, limit)`
+        // exactly — follow `next()` until the collected count reaches the cap,
+        // keeping whole the page that crosses it.
+        const result = (await collectAll(page, {maxItems: limit})).map(transactionToRaw)
 
         return Promise.resolve(result)
     }

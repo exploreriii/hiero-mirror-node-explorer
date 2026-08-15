@@ -53,11 +53,31 @@ vi.stubGlobal("fetch", async (input, init = {}) => {
     // the same before and after a cache migrates. Without this, every cache
     // that takes query parameters — i.e. all of Wave 2's tables — would force
     // its assertions to be rewritten for no behavioural reason.
+    //
+    // A *repeated* key becomes an array, because that is what the axios side
+    // recorded. The mirror node expresses a bounded range as two occurrences of
+    // one parameter (`timestamp=gte:X&timestamp=lte:Y`), and the axios code
+    // wrote that as `params.timestamp = ["gte:X", "lte:Y"]` — which is the shape
+    // `axios-mock-adapter` stores and tests read
+    // (TransactionGroupByBlockCache.spec asserts `ts[0]`/`ts[1]`).
+    // `Object.fromEntries` keeps only the last occurrence, so a migrated ranged
+    // query would silently reach the mock as a single bound and miss its
+    // matcher — a 404 that looks like a logic bug.
     const queryAt = relativeUrl.indexOf("?")
     const path = queryAt >= 0 ? relativeUrl.slice(0, queryAt) : relativeUrl
-    const params = queryAt >= 0
-        ? Object.fromEntries(new URLSearchParams(relativeUrl.slice(queryAt + 1)))
-        : undefined
+    let params
+    if (queryAt >= 0) {
+        params = {}
+        for (const [key, value] of new URLSearchParams(relativeUrl.slice(queryAt + 1))) {
+            if (key in params) {
+                params[key] = Array.isArray(params[key])
+                    ? [...params[key], value]
+                    : [params[key], value]
+            } else {
+                params[key] = value
+            }
+        }
+    }
 
     let response
     try {

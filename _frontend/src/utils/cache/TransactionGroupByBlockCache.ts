@@ -2,12 +2,13 @@
 
 import {EntityCache} from "@/utils/cache/base/EntityCache"
 import {BlockByNbCache} from "@/utils/cache/BlockByNbCache";
-import {Transaction, TransactionResponse} from "@/schemas/MirrorNodeSchemas";
-import axios from "axios";
+import {Transaction} from "@/schemas/MirrorNodeSchemas";
+import {collectAll} from "@hiero-hackers/enterprise-mirror";
 import {TransactionByHashCache} from "@/utils/cache/TransactionByHashCache";
 import {TransactionByTsCache} from "@/utils/cache/TransactionByTsCache";
-
-import {drainTransactions} from "@/schemas/MirrorNodeUtils.ts";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {transactionToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class TransactionGroupByBlockCache extends EntityCache<number, Transaction[] | null> {
 
@@ -21,7 +22,7 @@ export class TransactionGroupByBlockCache extends EntityCache<number, Transactio
         try {
             return await this.fetchBlockTransactions(blockNb)
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 return null
             }
             throw error
@@ -37,15 +38,22 @@ export class TransactionGroupByBlockCache extends EntityCache<number, Transactio
         if (!from || !to) {
             return null
         }
-        const params = {
+        // The two-bound window the axios code hand-built as
+        // `timestamp: ["gte:" + from, "lte:" + to]` is a `RangeFilter`; the
+        // package emits it as the same two repeated `timestamp` parameters,
+        // `gte` first, because `appendQuery` walks the object in insertion
+        // order.
+        const page = await mirrorRepositories().transactionRepository.find({
             limit: Math.min(block.count, 100),
-            timestamp: ["gte:" + from, "lte:" + to]
-        }
-        const response = await axios.get<TransactionResponse>(
-            "api/v1/transactions",
-            {params: params}
-        )
-        const result = await drainTransactions(response.data, block.count)
+            timestamp: {gte: from, lte: to},
+        })
+        // `collectAll(page, {maxItems})` is `drainTransactions` exactly: it
+        // follows `next()` and stops once the collected count reaches the cap,
+        // always keeping the page that crossed it whole. The difference is that
+        // the follow-up pages now go through the package's transport rather
+        // than a bare `axios.get` on `links.next`.
+        const result = (await collectAll(page, {maxItems: block.count}))
+            .map(transactionToRaw)
         if (result.length !== block.count) {
             console.warn(`fetchBlockTransactions only retrieved ${result.length} transactions (expected ${block.count}) for block ${blockNb}`)
         }
@@ -55,4 +63,3 @@ export class TransactionGroupByBlockCache extends EntityCache<number, Transactio
         return result
     }
 }
-
