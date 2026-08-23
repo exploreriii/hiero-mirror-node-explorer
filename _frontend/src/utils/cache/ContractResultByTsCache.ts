@@ -2,9 +2,12 @@
 
 import {ContractResult, ContractResultDetails, ContractResultsResponse} from "@/schemas/MirrorNodeSchemas";
 import {ContractResultByHashCache} from "@/utils/cache/ContractResultByHashCache";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {contractResultToRaw, contractResultDetailsToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
+import {collectAll} from "@hiero-hackers/enterprise-mirror";
 import {EntityCache} from "@/utils/cache/base/EntityCache"
 import {drainContractResults} from "@/schemas/MirrorNodeUtils.ts";
-import axios from "axios";
 
 export class ContractResultByTsCache extends EntityCache<string, ContractResultDetails | null> {
 
@@ -53,16 +56,17 @@ export class ContractResultByTsCache extends EntityCache<string, ContractResultD
     private async loadContractResult(timestamp: string): Promise<ContractResult | null> {
         let result: ContractResult | null
         try {
-            const parameters = {
-                timestamp: timestamp,
+            // Same query the axios call made; `internal: true` includes
+            // child results. collectAll replaces drainContractResults.
+            const page = await mirrorRepositories().contractRepository.listResults({
+                timestamp,
                 internal: true,
-                limit: 1
-            }
-            const response = await axios.get<ContractResultsResponse>("api/v1/contracts/results", {params: parameters})
-            const results = await drainContractResults(response.data, parameters.limit)
-            result = results && results.length >= 1 ? results[0] : null
+                limit: 1,
+            })
+            const results = (await collectAll(page, {maxItems: 1})).map(contractResultToRaw)
+            result = results.length >= 1 ? results[0] : null
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = null
             } else {
                 throw error
@@ -74,10 +78,11 @@ export class ContractResultByTsCache extends EntityCache<string, ContractResultD
     private async loadContractResultDetail(contractId: string, timestamp: string): Promise<ContractResultDetails | null> {
         let result: ContractResultDetails | null
         try {
-            const response = await axios.get<ContractResultDetails>("api/v1/contracts/" + contractId + "/results/" + timestamp)
-            result = response.data
+            result = contractResultDetailsToRaw(
+                await mirrorRepositories().contractRepository.findResultByTimestamp(
+                    contractId, timestamp))
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = null
             } else {
                 throw error
@@ -86,4 +91,3 @@ export class ContractResultByTsCache extends EntityCache<string, ContractResultD
         return Promise.resolve(result)
     }
 }
-

@@ -313,7 +313,9 @@ describe("TokenDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 10 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/tokens/" + SAMPLE_TOKEN.token_id,
             "api/v1/network/exchangerate",
             "api/v1/contracts/" + SAMPLE_TOKEN.custom_fees.fixed_fees[1].collector_account_id,

@@ -187,7 +187,10 @@ describe("TransactionDetails.vue", () => {
         mock.onGet(matcher2).reply(200, SAMPLE_CONTRACT)
 
 
-        const param3 = {timestamp: timestamp, internal: true, limit: 1}
+        // Params reconstruct as strings: the package builds a query string,
+        // and the globalSetup shim parses it back with URLSearchParams. The
+        // HTTP request is identical; mock params match strictly.
+        const param3 = {timestamp: timestamp, internal: "true", limit: "1"}
         const matcher3 = "/api/v1/contracts/results"
         mock.onGet(matcher3, {params: param3}).reply(200, {
             results: [SAMPLE_CONTRACT_RESULT_DETAILS], "links": {"next": null}
@@ -299,7 +302,7 @@ describe("TransactionDetails.vue", () => {
         const matcher2 = "/api/v1/contracts/" + contractId
         mock.onGet(matcher2).reply(200, SAMPLE_CONTRACT)
 
-        const param3 = {timestamp: timestamp, internal: true, limit: 1}
+        const param3 = {timestamp: timestamp, internal: "true", limit: "1"}
         const matcher3 = "/api/v1/contracts/results"
         mock.onGet(matcher3, {params: param3}).reply(200, {
             results: [SAMPLE_CONTRACT_RESULT_DETAILS], "links": {"next": null}
@@ -452,7 +455,9 @@ describe("TransactionDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 10 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/transactions",
             "api/v1/network/exchangerate",
             "api/v1/contracts/results",
@@ -512,7 +517,7 @@ describe("TransactionDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/transactions",
             "api/v1/contracts/results",
@@ -600,7 +605,9 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 11 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1117,7 +1124,9 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 7 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1172,7 +1181,9 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 8 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1245,7 +1256,9 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 12 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1320,15 +1333,13 @@ describe("TransactionDetails.vue", () => {
             },
         });
 
-        // Only the axios-dispatched request is visible synchronously at
-        // mount; the transaction lookup goes through the package's rate gate
-        // and lands a tick later (same pattern as AdminKeyDetails.spec).
-        expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/network/nodes",
-        ])
+        // Since wave 4 the node listing dispatches through the package too, so
+        // nothing is visible synchronously at mount any more. Drain (not just
+        // one flush) so the log is complete before asserting — and so this
+        // test's late requests cannot bleed into the next test's history.
+        await drainRequests()
 
-        await flushPromises()
-
+        expect(fetchGetURLs(mock)).toContain("api/v1/network/nodes")
         expect(fetchGetURLs(mock)).toContain("api/v1/transactions")
         // console.log(wrapper.html())
         // console.log(wrapper.text())
@@ -1383,7 +1394,9 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 14 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1448,7 +1461,9 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 13 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1535,7 +1550,7 @@ describe("TransactionDetails.vue", () => {
             "nonce": 29
         }
 
-        const param3 = {timestamp: timestamp, internal: true}
+        const param3 = {timestamp: timestamp, internal: "true"}
         const matcher3 = "/api/v1/contracts/results"
         mock.onGet(matcher3, {params: param3}).reply(200, {
             results: [result], "links": {"next": null}
@@ -1663,7 +1678,9 @@ describe("TransactionDetails.vue", () => {
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 8 requests; only the interleaving moved when HbarPriceCache
+        // (exchangerate) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/transactions",
             "api/v1/network/exchangerate",
@@ -1763,7 +1780,7 @@ describe("TransactionDetails.vue", () => {
         const matcher1 = "/api/v1/transactions"
         mock.onGet(matcher1).reply(200, SAMPLE_CONTRACTCALL_TRANSACTIONS);
 
-        const param2 = {timestamp: transaction.consensus_timestamp, internal: true, limit: 1}
+        const param2 = {timestamp: transaction.consensus_timestamp, internal: "true", limit: "1"}
         const matcher2 = "/api/v1/contracts/results"
         mock.onGet(matcher2, {params: param2}).reply(200, {
             results: [contractResult], "links": {"next": null}

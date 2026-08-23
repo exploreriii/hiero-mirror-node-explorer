@@ -21,6 +21,14 @@ import type {
     Block,
     Key,
     ChunkInfo,
+    AccessListItem,
+    AuthorizationListItem,
+    Contract,
+    ContractLog,
+    ContractResult,
+    ContractResultDetails,
+    ContractResultLog,
+    ContractResultStateChange,
     CustomFees,
     FractionAmount,
     ContractResponse,
@@ -37,8 +45,16 @@ import type {
 import {SignatureType} from "@/schemas/MirrorNodeSchemas"
 import type {
     Block as PackageBlock,
+    ContractLog as PackageContractLog,
+    ContractLogEntry as PackageContractLogEntry,
+    AccessListEntry as PackageAccessListEntry,
+    AuthorizationListEntry as PackageAuthorizationListEntry,
+    ContractResult as PackageContractResult,
+    ContractResultDetails as PackageContractResultDetails,
+    ContractStateChange as PackageContractStateChange,
     EffectiveTimestampRange,
     MirrorAccountInfo,
+    MirrorContract,
     MirrorContractDetail,
     MirrorKey,
     MirrorSchedule,
@@ -559,4 +575,481 @@ function nftTransferToRaw(t: PackageNftTransfer): NftTransfer {
         token_id: t.tokenId,
         ...(t.isApproval !== undefined && {is_approval: t.isApproval}),
     } as NftTransfer
+}
+
+// ---------------------------------------------------------------------------
+//                      Wave 3 — contracts (EVM read surface)
+// ---------------------------------------------------------------------------
+//
+// **No contract-*result* adapter here, deliberately.** The three caches and
+// controllers that read `/contracts/**/results` (ContractResultBy{Hash,Ts}Cache,
+// ContractResultTableController) stay on axios: the package's
+// `convertContractResult` does `raw.access_list?.map(...)`, and the mirror node
+// serves `access_list` as the hex string `"0x"` on a non-EIP-2930 execution —
+// four captured responses in `tests/unit/` carry that form, e.g.
+// `Mocks.ts:1535` (SAMPLE_REVERT_CONTRACT_RESULT_DETAILS_WITH_TRACES) and
+// `ContractResultAnalyzer.spec.ts:385`. `.map` on a string throws
+// `TypeError: raw.access_list?.map is not a function` — a hard crash on real
+// wire data, not a fidelity loss an adapter could paper over. See the report /
+// UPSTREAM-ISSUES.md. Logs, state and the contract listing go through different
+// converters and are unaffected.
+
+/**
+ * `MirrorContract` → raw `Contract` — the *row* shape of `/api/v1/contracts`.
+ *
+ * Deliberately separate from `contractToRaw` rather than a refactor of it. The
+ * two endpoints return two different shapes: `/contracts/{id}` embeds the
+ * bytecode pair (`ContractResponse extends Contract`, mirroring the package's
+ * `MirrorContractDetail extends MirrorContract`), and the listing does not.
+ * Sharing a body would mean either fabricating `bytecode: null` on every list
+ * row or making `contractToRaw` emit a partial — both observable at the
+ * component boundary, and the adapter's whole job is to be indistinguishable
+ * from the axios response for the endpoint it stands in for.
+ *
+ * Every field is spread conditionally on `!== undefined`: on a list row the
+ * package's converter assigns each key unconditionally, so a key the wire
+ * omitted arrives as `undefined`, and emitting it would put a key back that the
+ * mirror node never sent. An explicit wire `null` is a value and survives.
+ */
+export function contractRowToRaw(contract: MirrorContract): Contract {
+    return {
+        admin_key: keyToRaw(contract.adminKey),
+        auto_renew_account: contract.autoRenewAccount ?? null,
+        auto_renew_period: contract.autoRenewPeriod,
+        contract_id: contract.contractId,
+        created_timestamp: contract.createdTimestamp,
+        deleted: contract.deleted,
+        evm_address: contract.evmAddress,
+        expiration_timestamp: contract.expirationTimestamp,
+        file_id: contract.fileId,
+        max_automatic_token_associations: contract.maxAutomaticTokenAssociations ?? null,
+        memo: contract.memo,
+        obtainer_id: contract.obtainerId,
+        proxy_account_id: contract.proxyAccountId,
+        timestamp: timestampRangeToRaw(contract.timestamp),
+
+        // Same two conditionals as `contractToRaw`, for the same reasons: the
+        // mirror node omits `nonce` on contracts predating it, and omits
+        // `permanent_removal` unless the contract is deleted. See the comments
+        // there — this is the one place the duplication is load-bearing rather
+        // than accidental.
+        ...(contract.nonce !== null && contract.nonce !== undefined
+            && {nonce: contract.nonce}),
+        ...(contract.permanentRemoval !== undefined
+            && {permanent_removal: contract.permanentRemoval}),
+    }
+}
+
+/**
+ * The log shape *inside* a contract result — no block context. Typed as raw
+ * `ContractLog` because that is what `ContractResultDetails.logs` declares in
+ * this fork, and every block field on it is optional.
+ */
+function contractLogEntryToRaw(log: PackageContractLogEntry): ContractResultLog {
+    return {
+        ...(log.address !== undefined && {address: log.address}),
+        ...(log.bloom !== undefined && {bloom: log.bloom}),
+        ...(log.contractId !== undefined && {contract_id: log.contractId}),
+        ...(log.data !== undefined && {data: log.data}),
+        ...(log.index !== undefined && {index: log.index}),
+        // The package defaults `topics` to `[]`; the wire always sends it.
+        topics: log.topics,
+    } as ContractResultLog
+}
+
+/**
+ * `ContractLog` (package) → raw `ContractLog` — the log *listing* shape, which
+ * is the entry above plus block/transaction context.
+ */
+export function contractLogToRaw(log: PackageContractLog): ContractLog {
+    return {
+        ...contractLogEntryToRaw(log),
+        ...(log.blockHash !== undefined && {block_hash: log.blockHash}),
+        ...(log.blockNumber !== undefined && {block_number: log.blockNumber}),
+        ...(log.rootContractId !== undefined && {root_contract_id: log.rootContractId}),
+        ...(log.timestamp !== undefined && {timestamp: log.timestamp}),
+        ...(log.transactionHash !== undefined && {transaction_hash: log.transactionHash}),
+        ...(log.transactionIndex !== undefined && {
+            transaction_index: log.transactionIndex,
+        }),
+    } as ContractLog
+}
+
+// ---------------------------------------------------------------------------
+//                      Wave 4 — network / nodes
+// ---------------------------------------------------------------------------
+// Imports for this section live here rather than in the header block: the
+// header is under concurrent edit by the contract wave, and ES module imports
+// are position-independent (hoisted), so appending them keeps this section
+// conflict-free without changing semantics.
+
+import type {
+    ExchangeRate,
+    NetworkExchangeRateSetResponse,
+    NetworkFeesResponse,
+    NetworkNode,
+    NetworkStake,
+    RegisteredBlockNodeEndpoint,
+    RegisteredGeneralServiceEndpoint,
+    RegisteredNode,
+    RegisteredNodeType,
+    RegisteredServiceEndPoint,
+    ServiceEndPoint,
+} from "@/schemas/MirrorNodeSchemas"
+import type {
+    ExchangeRate as PackageExchangeRate,
+    ExchangeRates as PackageExchangeRates,
+    NetworkFees as PackageNetworkFees,
+    NetworkNode as PackageNetworkNode,
+    NetworkStake as PackageNetworkStake,
+    RegisteredNode as PackageRegisteredNode,
+    RegisteredServiceEndpoint as PackageRegisteredServiceEndpoint,
+    ServiceEndpoint as PackageServiceEndpoint,
+} from "@hiero-hackers/enterprise-mirror"
+
+/**
+ * Package amount (decimal `string`, see hiero-hackers/hiero-enterprise-js#136)
+ * → raw amount (`number`), preserving `null` and `undefined` exactly.
+ *
+ * Same deliberate narrowing as `tinybarToRaw`, but null-transparent: the
+ * network shapes carry nullable amounts (`reward_rate_start`), and an explicit
+ * wire `null` must survive while an omitted key must stay omitted.
+ */
+function amountToRawNumber(value: string): number
+function amountToRawNumber(value: string | null): number | null
+function amountToRawNumber(
+    value: string | null | undefined,
+): number | null | undefined {
+    return value === null || value === undefined ? value : Number(value)
+}
+
+/**
+ * `NetworkNode` (package) → raw `NetworkNode` — one row of
+ * `/api/v1/network/nodes`.
+ *
+ * **The `decline_reward` landmine (MIGRATION-PLAN.md §6.1, NodeAnalyzer.ts:69).**
+ * `NodeAnalyzer.declineReward` guards on `decline_reward !== undefined`: an
+ * absent key renders as "no data" (`null`) while an explicit wire `null`
+ * renders as `false`. The package's converter passes the raw value through
+ * (`declineReward: raw.decline_reward`), so the three wire states — absent,
+ * `null`, boolean — arrive here as `undefined`, `null`, boolean, and the
+ * conditional spread reproduces each exactly. Null-filling this field would
+ * flip that guard and change node staking rendering.
+ *
+ * The same conditional-spread treatment applies to every optional field: the
+ * fixtures show real payloads omitting `admin_key`, `associated_registered_nodes`
+ * and `grpc_proxy_endpoint` per node, and the raw axios path surfaced exactly
+ * what the wire sent. The cast is needed because the raw type declares several
+ * of these non-optional; the wire, not the declaration, is the contract here.
+ *
+ * Known collapse, documented rather than hidden: the package's `convertKey`
+ * returns `undefined` for both an omitted `admin_key` and an explicit
+ * `admin_key: null`, so a wire `null` (should the node ever send one) would be
+ * omitted here instead of preserved. No fixture carries `admin_key: null` on a
+ * consensus node and no component distinguishes the two (`NodeAnalyzer.adminKey`
+ * reads `?? null`), so omission is the fixture-faithful choice.
+ */
+export function networkNodeToRaw(node: PackageNetworkNode): NetworkNode {
+    return {
+        ...(node.adminKey !== undefined && {admin_key: keyToRaw(node.adminKey)}),
+        ...(node.associatedRegisteredNodes !== undefined && {
+            associated_registered_nodes: node.associatedRegisteredNodes,
+        }),
+        ...(node.declineReward !== undefined && {decline_reward: node.declineReward}),
+        description: node.description,
+        ...(node.fileId !== undefined && {file_id: node.fileId}),
+        ...(node.grpcProxyEndpoint !== undefined && {
+            grpc_proxy_endpoint: node.grpcProxyEndpoint === null
+                ? null
+                : nodeServiceEndpointToRaw(node.grpcProxyEndpoint),
+        }),
+        ...(node.memo !== undefined && {memo: node.memo}),
+        node_id: node.nodeId,
+        node_account_id: node.nodeAccountId,
+        ...(node.nodeCertHash !== undefined && {node_cert_hash: node.nodeCertHash}),
+        ...(node.publicKey !== undefined && {public_key: node.publicKey}),
+        ...(node.rewardRateStart !== undefined && {
+            reward_rate_start: amountToRawNumber(node.rewardRateStart),
+        }),
+        ...(node.serviceEndpoints !== undefined && {
+            service_endpoints: node.serviceEndpoints.map(nodeServiceEndpointToRaw),
+        }),
+        ...(node.stakingPeriod !== undefined && {staking_period: node.stakingPeriod}),
+        ...(node.timestamp !== undefined && {timestamp: node.timestamp}),
+        max_stake: amountToRawNumber(node.maxStake),
+        min_stake: amountToRawNumber(node.minStake),
+        stake: amountToRawNumber(node.stake),
+        stake_not_rewarded: amountToRawNumber(node.stakeNotRewarded),
+        stake_rewarded: amountToRawNumber(node.stakeRewarded),
+    } as NetworkNode
+}
+
+/**
+ * A consensus node's endpoint triple. The package converter assigns all three
+ * keys unconditionally, so an omitted wire key arrives as `undefined` and is
+ * omitted back; empty strings ("" is how the node reports a missing IP) are
+ * values and pass through.
+ */
+function nodeServiceEndpointToRaw(endpoint: PackageServiceEndpoint): ServiceEndPoint {
+    return {
+        ...(endpoint.domainName !== undefined && {domain_name: endpoint.domainName}),
+        ...(endpoint.ipAddressV4 !== undefined && {ip_address_v4: endpoint.ipAddressV4}),
+        ...(endpoint.port !== undefined && {port: endpoint.port}),
+    } as ServiceEndPoint
+}
+
+/**
+ * `NetworkStake` (package) → raw `NetworkStake` (`/api/v1/network/stake`).
+ *
+ * The package type declares every field required, but its converter routes
+ * amounts through a null/undefined-transparent `amountString`, so a field the
+ * wire omitted (the testnet fixture omits five) arrives as `undefined` — hence
+ * the uniform conditional spread, and the cast past the raw type's
+ * non-optional declarations.
+ */
+export function networkStakeToRaw(stake: PackageNetworkStake): NetworkStake {
+    return {
+        ...(stake.maxStakeRewarded !== undefined && {
+            max_stake_rewarded: amountToRawNumber(stake.maxStakeRewarded),
+        }),
+        ...(stake.maxStakingRewardRatePerHbar !== undefined && {
+            max_staking_reward_rate_per_hbar:
+                amountToRawNumber(stake.maxStakingRewardRatePerHbar),
+        }),
+        ...(stake.maxTotalReward !== undefined && {
+            max_total_reward: amountToRawNumber(stake.maxTotalReward),
+        }),
+        ...(stake.nodeRewardFeeFraction !== undefined && {
+            node_reward_fee_fraction: stake.nodeRewardFeeFraction,
+        }),
+        ...(stake.reservedStakingRewards !== undefined && {
+            reserved_staking_rewards: amountToRawNumber(stake.reservedStakingRewards),
+        }),
+        ...(stake.rewardBalanceThreshold !== undefined && {
+            reward_balance_threshold: amountToRawNumber(stake.rewardBalanceThreshold),
+        }),
+        ...(stake.stakeTotal !== undefined && {
+            stake_total: amountToRawNumber(stake.stakeTotal),
+        }),
+        ...(stake.stakingPeriod !== undefined && {staking_period: stake.stakingPeriod}),
+        ...(stake.stakingPeriodDuration !== undefined && {
+            staking_period_duration: stake.stakingPeriodDuration,
+        }),
+        ...(stake.stakingPeriodsStored !== undefined && {
+            staking_periods_stored: stake.stakingPeriodsStored,
+        }),
+        ...(stake.stakingRewardFeeFraction !== undefined && {
+            staking_reward_fee_fraction: stake.stakingRewardFeeFraction,
+        }),
+        ...(stake.stakingRewardRate !== undefined && {
+            staking_reward_rate: amountToRawNumber(stake.stakingRewardRate),
+        }),
+        ...(stake.stakingStartThreshold !== undefined && {
+            staking_start_threshold: amountToRawNumber(stake.stakingStartThreshold),
+        }),
+        ...(stake.unreservedStakingRewardBalance !== undefined && {
+            unreserved_staking_reward_balance:
+                amountToRawNumber(stake.unreservedStakingRewardBalance),
+        }),
+    } as NetworkStake
+}
+
+/**
+ * `ExchangeRates` (package) → raw `NetworkExchangeRateSetResponse`
+ * (`/api/v1/network/exchangerate`).
+ *
+ * The one reshaped scalar: the wire's `expiration_time` is a number, which the
+ * package widens to a string (`String(raw.expiration_time)`); `Number(...)`
+ * restores it exactly — these are epoch seconds, far below 2^53.
+ */
+export function exchangeRatesToRaw(
+    rates: PackageExchangeRates,
+): NetworkExchangeRateSetResponse {
+    return {
+        current_rate: exchangeRateToRaw(rates.currentRate),
+        next_rate: exchangeRateToRaw(rates.nextRate),
+        ...(rates.timestamp !== undefined && {timestamp: rates.timestamp}),
+    } as NetworkExchangeRateSetResponse
+}
+
+function exchangeRateToRaw(rate: PackageExchangeRate): ExchangeRate {
+    return {
+        cent_equivalent: rate.centEquivalent,
+        expiration_time: Number(rate.expirationTime),
+        hbar_equivalent: rate.hbarEquivalent,
+    }
+}
+
+/**
+ * `NetworkFees` (package) → raw `NetworkFeesResponse` (`/api/v1/network/fees`).
+ *
+ * `gas` and `timestamp` pass through untouched (the converter does not widen
+ * `gas`). Note the converter defaults an absent `fees` array to `[]`; the wire
+ * always sends the array, so nothing observable rides on that default.
+ */
+export function networkFeesToRaw(fees: PackageNetworkFees): NetworkFeesResponse {
+    return {
+        fees: fees.fees.map((fee) => ({
+            gas: fee.gas,
+            transaction_type: fee.transactionType,
+        })),
+        ...(fees.timestamp !== undefined && {timestamp: fees.timestamp}),
+    } as NetworkFeesResponse
+}
+
+/**
+ * `RegisteredNode` (package) → raw `RegisteredNode` — one row of
+ * `/api/v1/network/registered-nodes` (HIP-1137).
+ *
+ * `admin_key` is emitted unconditionally: the wire declares it nullable and
+ * every fixture row carries it (three of four as an explicit `null`), which
+ * `convertKey` collapses to `undefined` and `keyToRaw` restores to `null` —
+ * the exact wire value. This is the opposite choice from `networkNodeToRaw`,
+ * where the fixtures omit the key instead; each follows its own wire.
+ */
+export function registeredNodeToRaw(node: PackageRegisteredNode): RegisteredNode {
+    return {
+        admin_key: keyToRaw(node.adminKey),
+        created_timestamp: node.createdTimestamp,
+        description: node.description,
+        registered_node_id: node.registeredNodeId,
+        service_endpoints: node.serviceEndpoints.map(registeredServiceEndpointToRaw),
+        timestamp: node.timestamp,
+    }
+}
+
+/**
+ * The four role fields (`block_node`, `general_service`, `mirror_node`,
+ * `rpc_relay`) are where the package's *declared* type and the wire part ways:
+ * the package types them as booleans, but its converter passes the raw values
+ * through untouched, and the wire (and this fork's raw types) carry per-role
+ * objects — `{endpoint_apis}`, `{description}` — or `null`. The pass-through
+ * means the objects arrive here intact at runtime; the casts re-assert the
+ * wire shape the components read. If the package ever starts *converting*
+ * these fields to actual booleans, the wave-4 fidelity gate fails loudly on
+ * `endpoint_apis`/`description` and this adapter must be revisited.
+ */
+function registeredServiceEndpointToRaw(
+    endpoint: PackageRegisteredServiceEndpoint,
+): RegisteredServiceEndPoint {
+    return {
+        ...(endpoint.blockNode !== undefined && {
+            block_node:
+                endpoint.blockNode as unknown as RegisteredBlockNodeEndpoint | null,
+        }),
+        ...(endpoint.domainName !== undefined && {domain_name: endpoint.domainName}),
+        ...(endpoint.generalService !== undefined && {
+            general_service:
+                endpoint.generalService as unknown as RegisteredGeneralServiceEndpoint | null,
+        }),
+        ...(endpoint.ipAddress !== undefined && {ip_address: endpoint.ipAddress}),
+        ...(endpoint.mirrorNode !== undefined && {mirror_node: endpoint.mirrorNode as unknown}),
+        ...(endpoint.port !== undefined && {port: endpoint.port}),
+        ...(endpoint.requiresTls !== undefined && {requires_tls: endpoint.requiresTls}),
+        ...(endpoint.rpcRelay !== undefined && {rpc_relay: endpoint.rpcRelay as unknown}),
+        ...(endpoint.type !== undefined && {type: endpoint.type as RegisteredNodeType}),
+    } as RegisteredServiceEndPoint
+}
+
+/**
+ * `ContractResult` (package) → raw `ContractResult`.
+ *
+ * The package marks most of these optional while the raw type declares them
+ * required-but-nullable; the mirror node genuinely omits several on a summary
+ * row. Each is therefore emitted only when present, per the omit-don't-default
+ * rule (MIGRATION-PLAN.md §6) — a fabricated `null` here is a value a component
+ * can read, and `contract_id === null` already means something specific.
+ */
+export function contractResultToRaw(r: PackageContractResult): ContractResult {
+    return {
+        // Always present on both sides.
+        amount: tinybarToRaw(r.amount ?? undefined) ?? null,
+        contract_id: r.contractId,
+        from: r.from,
+        gas_limit: r.gasLimit,
+        gas_used: r.gasUsed,
+        hash: r.hash,
+        timestamp: r.timestamp,
+        to: r.to,
+
+        ...(r.accessList !== undefined && {
+            access_list: (r.accessList ?? []).map(accessListEntryToRaw),
+        }),
+        ...(r.address !== undefined && {address: r.address}),
+        ...(r.authorizationList !== undefined && {
+            authorization_list: (r.authorizationList ?? []).map(authorizationListEntryToRaw),
+        }),
+        ...(r.blockGasUsed !== undefined && {block_gas_used: r.blockGasUsed}),
+        ...(r.blockHash !== undefined && {block_hash: r.blockHash}),
+        ...(r.blockNumber !== undefined && {block_number: r.blockNumber}),
+        ...(r.bloom !== undefined && {bloom: r.bloom}),
+        ...(r.callResult !== undefined && {call_result: r.callResult}),
+        ...(r.chainId !== undefined && {chain_id: r.chainId}),
+        ...(r.createdContractIds !== undefined && {created_contract_ids: r.createdContractIds}),
+        ...(r.errorMessage !== undefined && {error_message: r.errorMessage}),
+        ...(r.failedInitcode !== undefined && {failed_initcode: r.failedInitcode}),
+        ...(r.functionParameters !== undefined && {function_parameters: r.functionParameters}),
+        ...(r.gasConsumed !== undefined && {gas_consumed: r.gasConsumed}),
+        ...(r.gasPrice !== undefined && {gas_price: r.gasPrice}),
+        ...(r.maxFeePerGas !== undefined && {max_fee_per_gas: r.maxFeePerGas}),
+        ...(r.maxPriorityFeePerGas !== undefined && {
+            max_priority_fee_per_gas: r.maxPriorityFeePerGas,
+        }),
+        ...(r.nonce !== undefined && {nonce: r.nonce}),
+        ...(r.r !== undefined && {r: r.r}),
+        ...(r.result !== undefined && {result: r.result}),
+        ...(r.s !== undefined && {s: r.s}),
+        ...(r.status !== undefined && {status: r.status}),
+        ...(r.transactionIndex !== undefined && {transaction_index: r.transactionIndex}),
+        ...(r.type !== undefined && {type: r.type}),
+        ...(r.v !== undefined && {v: r.v}),
+    } as ContractResult
+}
+
+/**
+ * `ContractResultDetails` → raw `ContractResultDetails`.
+ *
+ * Both hierarchies extend their respective `ContractResult`, so this delegates
+ * for the shared half and adds the two detail-only collections. `logs` reuses
+ * `contractLogToRaw`; `state_changes` is un-flattened here because nothing else
+ * needs it.
+ */
+export function contractResultDetailsToRaw(
+    d: PackageContractResultDetails,
+): ContractResultDetails {
+    return {
+        ...contractResultToRaw(d),
+        logs: (d.logs ?? []).map((l: PackageContractLogEntry) =>
+            contractLogToRaw(l as PackageContractLog)),
+        state_changes: (d.stateChanges ?? []).map((c: PackageContractStateChange) => ({
+            address: c.address,
+            contract_id: c.contractId,
+            slot: c.slot,
+            value_read: c.valueRead,
+            value_written: c.valueWritten,
+        })) as unknown as ContractResultStateChange[],
+    } as ContractResultDetails
+}
+
+/**
+ * The two nested EVM lists are camelCase upstream and snake_case on the wire,
+ * so they need real mapping rather than a pass-through cast — `storageKeys` /
+ * `chainId` / `yParity` all rename, and `nonce` widens to a string upstream
+ * while the raw type keeps it numeric.
+ */
+function accessListEntryToRaw(e: PackageAccessListEntry): AccessListItem {
+    return {address: e.address, storage_keys: e.storageKeys}
+}
+
+function authorizationListEntryToRaw(
+    e: PackageAuthorizationListEntry,
+): AuthorizationListItem {
+    return {
+        address: e.address,
+        chain_id: e.chainId,
+        nonce: Number(e.nonce),
+        r: e.r,
+        s: e.s,
+        y_parity: e.yParity,
+    }
 }

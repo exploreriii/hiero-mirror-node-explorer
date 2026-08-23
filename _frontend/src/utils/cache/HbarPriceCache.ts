@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import axios from "axios";
 import {EntityCache} from "@/utils/cache/base/EntityCache";
 import {NetworkExchangeRateSetResponse} from "@/schemas/MirrorNodeSchemas";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {exchangeRatesToRaw} from "@/utils/mirror/packageToRaw";
 
 export class HbarPriceCache extends EntityCache<string, NetworkExchangeRateSetResponse> {
 
@@ -13,10 +14,13 @@ export class HbarPriceCache extends EntityCache<string, NetworkExchangeRateSetRe
     //
 
     protected async load(timestamp: string): Promise<NetworkExchangeRateSetResponse> {
-        const parameters = timestamp != "0" ? {timestamp: timestamp} : {}
-        const result = await axios.get<NetworkExchangeRateSetResponse>(
-            'api/v1/network/exchangerate', {params: parameters})
-        return Promise.resolve(result.data)
+        // As before the migration: the timestamp rides along only when the key
+        // is a real point in time — "0" means "current rate", no parameter.
+        // Timestamp equality is a bare string, never `{eq: ...}`.
+        const rates = timestamp != "0"
+            ? await mirrorRepositories().networkRepository.findExchangeRates({timestamp: timestamp})
+            : await mirrorRepositories().networkRepository.findExchangeRates()
+        return exchangeRatesToRaw(rates)
     }
 
 }

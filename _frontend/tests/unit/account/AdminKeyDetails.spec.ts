@@ -13,7 +13,7 @@ import {HMSF} from "@/utils/HMSF";
 import AdminKeyDetails from "@/pages/AdminKeyDetails.vue";
 import ComplexKeyValue from "@/components/values/ComplexKeyValue.vue";
 import KeyValue from "@/components/values/KeyValue.vue";
-import {fetchGetURLs} from "../MockUtils";
+import {expectSameRequests, fetchGetURLs} from "../MockUtils";
 import router from "@/utils/RouteManager.ts";
 
 /*
@@ -69,16 +69,18 @@ describe("AdminKeyDetails.vue", () => {
         // them: it goes through `@hiero-hackers/enterprise-mirror`, whose client
         // queues through a rate gate and issues the request on a later tick.
         // axios happened to invoke its adapter synchronously; that was an
-        // implementation detail, not a guarantee. The account request is
-        // asserted below, after the flush.
+        // implementation detail, not a guarantee. Since wave 4 the node listing
+        // (NodeCache) is package-dispatched too, so only the header's direct
+        // axios request (exchangerate, NetworkMetricsLoader) remains visible
+        // here; the migrated requests are asserted below, after the flush.
         expect(fetchGetURLs(mock)).toStrictEqual([
             "api/v1/network/exchangerate",
-            "api/v1/network/nodes",
         ])
 
         await flushPromises()
         // console.log(wrapper.html())
 
+        expect(fetchGetURLs(mock)).toContain("api/v1/network/nodes")
         expect(fetchGetURLs(mock)).toContain(
             "api/v1/accounts/" + SAMPLE_ACCOUNT_PROTOBUF_KEY.account)
 
@@ -112,7 +114,9 @@ describe("AdminKeyDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 3 requests; only the interleaving moved when NodeCache
+        // (network/nodes) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT_PROTOBUF_KEY.account,
             "api/v1/contracts/" + SAMPLE_ACCOUNT_PROTOBUF_KEY.account,
@@ -168,7 +172,9 @@ describe("AdminKeyDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 3 requests; only the interleaving moved when NodeCache
+        // (network/nodes) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/accounts/" + SAMPLE_ACCOUNT.account,
             "api/v1/contracts/" + SAMPLE_ACCOUNT.account,

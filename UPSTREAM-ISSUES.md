@@ -4,11 +4,9 @@ A running log of issues found in the package **while migrating this explorer**
 (see [`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)), so they get filed rather than
 worked around and forgotten.
 
-Verified against **v0.2.0** — `hiero-hackers/hiero-enterprise-js` `main` at
-`60b2dc9` ("Merge pull request #181 from hiero-hackers/release/v0.2.0"), working
-tree clean, **0 commits ahead/behind `origin/main`**, and `v0.2.0` is the newest
-tag. Consumed here as a `file:` symlink, so `dist/` was rebuilt before checking
-(see issue 2 — this matters).
+Verified against **v0.3.0** (`main`, released 2026-08-14). Consumed here as a
+`file:` symlink; since issue 2 was fixed, `pnpm install` rebuilds `dist/`
+automatically, so a stale build no longer masquerades as a missing API.
 
 **What belongs here:** a defect or gap in the *package*. A shortcoming in this
 fork's adapter does not — see "Explicitly not upstream bugs" at the bottom, which
@@ -18,9 +16,9 @@ Status: 🔴 open · 🟡 filed · ✅ fixed upstream
 
 ---
 
-## 🟡 1. `createMirrorNodeClient` cannot pass an `observer`
+## ✅ 1. `createMirrorNodeClient` cannot pass an `observer`
 
-**Filed:** [hiero-hackers/hiero-enterprise-js#182](https://github.com/hiero-hackers/hiero-enterprise-js/issues/182)
+**Filed:** [hiero-hackers/hiero-enterprise-js#182](https://github.com/hiero-hackers/hiero-enterprise-js/issues/182) — **fixed by us, shipped in v0.3.0 (PR #200).**
 
 **Impact: high for any UI consumer.** This blocked the one remaining Phase 0
 task and forced us off the package's own documented entry point.
@@ -73,9 +71,9 @@ forward it in `createMirrorNodeClient`. Purely additive.
 
 ---
 
-## 🟡 2. No `prepare` script — linked consumers silently get a stale `dist/`
+## ✅ 2. No `prepare` script — linked consumers silently get a stale `dist/`
 
-**Filed:** [hiero-hackers/hiero-enterprise-js#183](https://github.com/hiero-hackers/hiero-enterprise-js/issues/183)
+**Filed:** [hiero-hackers/hiero-enterprise-js#183](https://github.com/hiero-hackers/hiero-enterprise-js/issues/183) — **fixed by us, shipped in v0.3.0 (PR #199).**
 
 **Impact: medium; cost us real debugging time.** The package is consumed here as
 `file:../../hiero-enterprise-js/packages/mirror`, which npm resolves as a
@@ -121,9 +119,9 @@ sdk-automations' bare names, so no already-labelled issue has to be touched.
 
 ---
 
-## 🟡 4. `convertTokenInfo` loses `pause_status` — **blocks `TokenInfoCache`**
+## ✅ 4. `convertTokenInfo` loses `pause_status` — **blocks `TokenInfoCache`**
 
-**Filed:** [hiero-hackers/hiero-enterprise-js#189](https://github.com/hiero-hackers/hiero-enterprise-js/issues/189)
+**Filed:** [hiero-hackers/hiero-enterprise-js#189](https://github.com/hiero-hackers/hiero-enterprise-js/issues/189) — **fixed by us, shipped in v0.3.0 (PR #191).**
 
 **Impact: high — this is real data loss, and the only thing blocking Wave 1's
 token cache.** Found by the fidelity gate (MIGRATION-PLAN.md §6.1), exactly the
@@ -146,8 +144,8 @@ Through the package, a token with no pause key would render "UNPAUSED" —
 a visibly wrong statement about the token. `RejectTokenGroupController.ts:190`
 also reads `pause_status`, though only for `=== 'PAUSED'`, which survives.
 
-**Consequence for the migration:** `TokenInfoCache` is **deliberately not
-migrated**. Topic, schedule, block and contract all round-trip faithfully and
+**Consequence for the migration (resolved):** `TokenInfoCache` was held back
+until this shipped; it is now migrated and fidelity-gated. Historically: Topic, schedule, block and contract all round-trip faithfully and
 shipped; token waits for the upstream fix. Do not work around it by inferring
 the status from `pauseKey` — that answers a different question and would put
 fabricated data in front of users.
@@ -155,6 +153,26 @@ fabricated data in front of users.
 **Watch for the same pattern** in `freeze_status` and `kyc_status` on token
 relationships (Wave 2): both are three-state with a `NOT_APPLICABLE` member, and
 `FreezeStatusView.vue:49` already branches on it.
+
+---
+
+## 🟡 5. `queryTransaction` discards all rows but the first — **blocks 2 transaction caches**
+
+**Filed:** [hiero-hackers/hiero-enterprise-js#203](https://github.com/hiero-hackers/hiero-enterprise-js/issues/203)
+
+`/api/v1/transactions/{id}` returns multiple rows (parent/child, scheduled
+pairs); `queryTransaction` returns `transactions[0]` and drops the rest, and no
+repository method returns the list.
+
+**Blocked:** `TransactionGroupCache` (exists to return *all* rows, sorted by
+nonce — structurally impossible) and `TransactionByIdCache` (selects
+`scheduled === true`, gets row 0). Both deliberately left on axios; proven by a
+failing test, not assumed.
+
+`TransactionLookupQuery.scheduled` is not a workaround — different semantics,
+extra request, no help for the group cache.
+
+**Suggested fix:** additive `findAllById(): Promise<TransactionInfo[]>`.
 
 ---
 

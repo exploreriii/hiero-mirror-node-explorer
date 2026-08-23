@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import axios from "axios";
 import {EntityCache} from "@/utils/cache/base/EntityCache";
 import {NetworkFeesResponse} from "@/schemas/MirrorNodeSchemas";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {networkFeesToRaw} from "@/utils/mirror/packageToRaw";
 
 export class NetworkFeesCache extends EntityCache<string, NetworkFeesResponse> {
 
@@ -13,12 +14,13 @@ export class NetworkFeesCache extends EntityCache<string, NetworkFeesResponse> {
     //
 
     protected async load(timestamp: string): Promise<NetworkFeesResponse> {
-        const parameters = timestamp != "0" ? {timestamp: timestamp} : {}
-        const result = await axios.get<NetworkFeesResponse>(
-            'api/v1/network/fees',
-            {params: parameters}
-        )
-        return Promise.resolve(result.data)
+        // As before the migration: the timestamp rides along only when the key
+        // is a real point in time — "0" means "current schedule", no parameter.
+        // Timestamp equality is a bare string, never `{eq: ...}`.
+        const fees = timestamp != "0"
+            ? await mirrorRepositories().networkRepository.findFees({timestamp: timestamp})
+            : await mirrorRepositories().networkRepository.findFees()
+        return networkFeesToRaw(fees)
     }
 
 }

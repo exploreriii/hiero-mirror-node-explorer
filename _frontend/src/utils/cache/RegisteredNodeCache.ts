@@ -4,11 +4,11 @@ import {
     KeyType,
     RegisteredBlockNodeApi,
     RegisteredNode,
-    RegisteredNodesResponse,
     RegisteredNodeType
 } from "@/schemas/MirrorNodeSchemas";
 import {SingletonCache, SingletonLookup} from "@/utils/cache/base/SingletonCache";
-import axios, {AxiosResponse} from "axios";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {registeredNodeToRaw} from "@/utils/mirror/packageToRaw";
 import {computed} from "vue";
 
 const mockRegisteredNodes = import.meta.env.VITE_APP_MOCK_HIP_1137 === "true"
@@ -233,16 +233,15 @@ export class RegisteredNodeCache extends SingletonCache<RegisteredNode[]> {
             result = this.getMock()
         } else {
             result = []
-            let nextURL: string | null = "api/v1/network/registered-nodes"
-            const params = {
-                limit: 100 as number | undefined,
-            }
-            while (nextURL !== null) {
-                const response: AxiosResponse<RegisteredNodesResponse>
-                    = await axios.get<RegisteredNodesResponse>(nextURL, {params: params})
-                result = result.concat(response.data.registered_nodes ?? [])
-                nextURL = response.data.links?.next ?? null
-                params.limit = undefined
+            // Same paging as the axios loop it replaces: limit=100 on the
+            // first request, then follow the mirror node's own next links
+            // (which carry their own parameters) until exhausted.
+            let page = await mirrorRepositories().networkRepository
+                .findRegisteredNodes({limit: 100})
+            result = result.concat(page.data.map(registeredNodeToRaw))
+            while (page.next !== null) {
+                page = await page.next()
+                result = result.concat(page.data.map(registeredNodeToRaw))
             }
         }
         return Promise.resolve(result)

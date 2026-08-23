@@ -2,8 +2,10 @@
 
 import {EntityCache} from "@/utils/cache/base/EntityCache"
 import {ContractResultDetails} from "@/schemas/MirrorNodeSchemas";
-import axios from "axios";
 import {ContractResultByTsCache} from "@/utils/cache/ContractResultByTsCache";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {contractResultDetailsToRaw} from "@/utils/mirror/packageToRaw";
+import {isMirrorNotFound} from "@/utils/mirror/MirrorErrors";
 
 export class ContractResultByHashCache extends EntityCache<string, ContractResultDetails | null> {
 
@@ -28,10 +30,10 @@ export class ContractResultByHashCache extends EntityCache<string, ContractResul
     protected async load(ethHash: string): Promise<ContractResultDetails | null> {
         let result: ContractResultDetails | null
         try {
-            const response = await axios.get<ContractResultDetails>("api/v1/contracts/results/" + ethHash)
-            result = response.data
+            result = contractResultDetailsToRaw(
+                await mirrorRepositories().contractRepository.findResult(ethHash))
         } catch (error) {
-            if (axios.isAxiosError(error) && error.response?.status == 404) {
+            if (isMirrorNotFound(error)) {
                 result = null
             } else {
                 throw error
@@ -44,4 +46,3 @@ export class ContractResultByHashCache extends EntityCache<string, ContractResul
     }
 
 }
-

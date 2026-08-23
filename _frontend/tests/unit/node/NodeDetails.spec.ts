@@ -10,7 +10,7 @@ import MockAdapter from "axios-mock-adapter";
 import Oruga from "@oruga-ui/oruga-next";
 import {HMSF} from "@/utils/HMSF";
 import NodeDetails from "@/pages/NodeDetails.vue";
-import {fetchGetURLs} from "../MockUtils";
+import {drainRequests, expectSameRequests, fetchGetURLs} from "../MockUtils";
 import router from "@/utils/RouteManager.ts";
 
 /*
@@ -64,12 +64,21 @@ describe("NodeDetails.vue", () => {
             }
         });
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // This assertion used to run synchronously at mount, seeing exactly the
+        // two axios-dispatched requests. The migrated caches dispatch through
+        // the package (a tick later), so the log is only meaningful once
+        // drained — at which point it also contains the chained follow-ups
+        // (registered-nodes for node 0's associated ids, the account link's
+        // contract lookup) that the old snapshot simply raced ahead of.
+        await drainRequests()
+
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/network/stake",
+            "api/v1/network/registered-nodes",
+            "api/v1/contracts/0.0.3",
         ])
 
-        await flushPromises()
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
@@ -127,11 +136,15 @@ describe("NodeDetails.vue", () => {
             }
         });
 
-        await flushPromises()
+        // Drained rather than single-flushed: the migrated caches dispatch a
+        // tick later than axios did, and the registered-nodes / contract
+        // lookups are chained behind the node listing, so a one-flush snapshot
+        // catches a scheduling-dependent prefix of this list.
+        await drainRequests()
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/network/nodes",
             "api/v1/network/stake",
             "api/v1/network/registered-nodes",
@@ -149,11 +162,11 @@ describe("NodeDetails.vue", () => {
         await wrapper.setProps({
             nodeId: node.toString()
         })
-        await flushPromises()
+        await drainRequests()
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        expectSameRequests(mock, [
             "api/v1/contracts/0.0.4",
         ])
 

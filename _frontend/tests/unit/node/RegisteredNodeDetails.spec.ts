@@ -10,7 +10,7 @@ import MockAdapter from "axios-mock-adapter";
 import Oruga from "@oruga-ui/oruga-next";
 import {HMSF} from "@/utils/HMSF";
 import RegisteredNodeDetails from "@/pages/RegisteredNodeDetails.vue";
-import {fetchGetURLs} from "../MockUtils";
+import {drainRequests, expectSameRequests, fetchGetURLs} from "../MockUtils";
 import router from "@/utils/RouteManager.ts";
 
 /*
@@ -44,12 +44,16 @@ describe("RegisteredNodeDetails.vue", () => {
             }
         });
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // This assertion used to run synchronously at mount, which only worked
+        // because axios dispatched synchronously; the migrated caches dispatch
+        // through the package a tick later, so assert once drained.
+        await drainRequests()
+
+        expectSameRequests(mock, [
             "api/v1/network/registered-nodes",
             "api/v1/network/nodes",
         ])
 
-        await flushPromises()
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 
@@ -103,12 +107,14 @@ describe("RegisteredNodeDetails.vue", () => {
             }
         });
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same mount-time-snapshot conversion as the first test above.
+        await drainRequests()
+
+        expectSameRequests(mock, [
             "api/v1/network/registered-nodes",
             "api/v1/network/nodes",
         ])
 
-        await flushPromises()
         // console.log(wrapper.html())
         // console.log(wrapper.text())
 

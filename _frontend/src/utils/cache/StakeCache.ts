@@ -2,7 +2,8 @@
 
 import {SingletonCache} from "@/utils/cache/base/SingletonCache";
 import {NetworkStake} from "@/schemas/MirrorNodeSchemas";
-import axios from "axios";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {networkStakeToRaw} from "@/utils/mirror/packageToRaw";
 
 export class StakeCache extends SingletonCache<NetworkStake> {
 
@@ -13,8 +14,8 @@ export class StakeCache extends SingletonCache<NetworkStake> {
     //
 
     protected async load(): Promise<NetworkStake> {
-        const r = await axios.get<NetworkStake>("api/v1/network/stake")
-        return r.data
+        const stake = await mirrorRepositories().networkRepository.findStakingRewards()
+        return networkStakeToRaw(stake)
     }
 
 }

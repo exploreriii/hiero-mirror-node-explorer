@@ -319,7 +319,9 @@ describe("AccountDetails.vue", () => {
         await flushPromises()
         // console.log(wrapper.html())
 
-        expect(fetchGetURLs(mock)).toStrictEqual([
+        // Same 8 requests; only the interleaving moved when NodeCache
+        // (network/nodes) migrated onto the package's rate gate.
+        expectSameRequests(mock, [
             "api/v1/network/exchangerate",
             "api/v1/network/nodes",
             "api/v1/accounts/" + accountId,

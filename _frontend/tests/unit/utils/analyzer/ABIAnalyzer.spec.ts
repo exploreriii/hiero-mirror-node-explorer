@@ -14,12 +14,26 @@ import {
     SAMPLE_LOGIC_ADDRESS_RESPONSE
 } from "../../Mocks";
 import {flushPromises} from "@vue/test-utils";
-import {fetchGetURLs} from "../../MockUtils";
+import {expectSameRequests, fetchGetURLs} from "../../MockUtils";
 import MockAdapter from "axios-mock-adapter";
 import axios from "axios";
 import {ABIController, ABIMode} from "@/components/contract/ABIController";
 
 import {routeManager} from "@/utils/RouteManager.ts";
+
+
+/**
+ * The two EIP-1967 storage slots LogicContractCache / AdminContractCache read.
+ *
+ * `@hiero-hackers/enterprise-mirror` puts query parameters in the URL it builds
+ * and the test shim splits them back out (tests/unit/globalSetup.js), so the
+ * recorded `config.url` is now the bare `/state` path and the slot arrives in
+ * `config.params`. The two mocks below return *different* payloads, so the
+ * distinction has to be kept — hence a `params` matcher rather than a shorter
+ * path-only one.
+ */
+const LOGIC_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
+const ADMIN_SLOT = "0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103"
 
 
 describe("ABIAnalyzer.ts", async () => {
@@ -30,11 +44,11 @@ describe("ABIAnalyzer.ts", async () => {
         const matcher0 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id
         mock.onGet(matcher0).reply(200, SAMPLE_CONTRACT);
 
-        const matcher1 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
-        mock.onGet(matcher1).reply(200, []);
+        const matcher1 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state"
+        mock.onGet(matcher1, {params: {slot: LOGIC_SLOT}}).reply(200, {state: [], links: {next: null}});
 
-        const matcher2 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103"
-        mock.onGet(matcher2).reply(200, []);
+        const matcher2 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state"
+        mock.onGet(matcher2, {params: {slot: ADMIN_SLOT}}).reply(200, {state: [], links: {next: null}});
 
         // 1) new
         const contractId = ref<string | null>(null)
@@ -113,8 +127,8 @@ describe("ABIAnalyzer.ts", async () => {
 
         // 5) check history
         expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc",
-            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103"
+            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state",
+            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state"
         ])
 
     })
@@ -127,11 +141,11 @@ describe("ABIAnalyzer.ts", async () => {
         const matcher0 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id
         mock.onGet(matcher0).reply(200, SAMPLE_CONTRACT);
 
-        const matcher1 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
-        mock.onGet(matcher1).reply(200, SAMPLE_LOGIC_ADDRESS_RESPONSE);
+        const matcher1 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state"
+        mock.onGet(matcher1, {params: {slot: LOGIC_SLOT}}).reply(200, SAMPLE_LOGIC_ADDRESS_RESPONSE);
 
-        const matcher2 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103"
-        mock.onGet(matcher2).reply(200, SAMPLE_ADMIN_ADDRESS_RESPONSE);
+        const matcher2 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state"
+        mock.onGet(matcher2, {params: {slot: ADMIN_SLOT}}).reply(200, SAMPLE_ADMIN_ADDRESS_RESPONSE);
 
         const matcher3 = "api/v1/contracts/" + SAMPLE_CONTRACT_DUDE.evm_address
         mock.onGet(matcher3).reply(200, SAMPLE_CONTRACT_DUDE);
@@ -219,12 +233,16 @@ describe("ABIAnalyzer.ts", async () => {
 
         // 5) check history
         // console.log(JSON.stringify(fetchGetURLs(mock), null, "  "))
-        expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc",
+        // Same eight requests as before the migration, in a different
+        // interleaving: the two slot reads now settle through the package's
+        // rate gate, so the contract/sourcify lookups they feed slide one
+        // position. Multiset, not sequence — see MockUtils.expectSameRequests.
+        expectSameRequests(mock, [
+            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state",
             "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id,
             "api/v1/contracts/" + SAMPLE_CONTRACT_DUDE.evm_address,
             sourcifyURL + "v2/contract/295/" + SAMPLE_CONTRACT.evm_address + "?fields=metadata,sources",
-            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103",
+            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state",
             sourcifyURL + "v2/contract/295/" + SAMPLE_CONTRACT_DUDE.evm_address + "?fields=metadata,sources",
             "api/v1/contracts/" + SAMPLE_CONTRACT_WITH_SWARM_HASH.evm_address,
             sourcifyURL + "v2/contract/295/" + SAMPLE_CONTRACT_WITH_SWARM_HASH.evm_address + "?fields=metadata,sources",
@@ -240,11 +258,11 @@ describe("ABIAnalyzer.ts", async () => {
         const matcher0 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id
         mock.onGet(matcher0).reply(200, SAMPLE_CONTRACT);
 
-        const matcher1 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
-        mock.onGet(matcher1).reply(200, SAMPLE_LOGIC_ADDRESS_RESPONSE);
+        const matcher1 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state"
+        mock.onGet(matcher1, {params: {slot: LOGIC_SLOT}}).reply(200, SAMPLE_LOGIC_ADDRESS_RESPONSE);
 
-        const matcher2 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103"
-        mock.onGet(matcher2).reply(200, SAMPLE_ADMIN_ADDRESS_RESPONSE);
+        const matcher2 = "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state"
+        mock.onGet(matcher2, {params: {slot: ADMIN_SLOT}}).reply(200, SAMPLE_ADMIN_ADDRESS_RESPONSE);
 
         const matcher3 = "api/v1/contracts/" + SAMPLE_CONTRACT_DUDE.evm_address
         mock.onGet(matcher3).reply(200, SAMPLE_CONTRACT_DUDE);
@@ -344,12 +362,16 @@ describe("ABIAnalyzer.ts", async () => {
 
         // 5) check history
         // console.log(JSON.stringify(fetchGetURLs(mock), null, "  "))
-        expect(fetchGetURLs(mock)).toStrictEqual([
-            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc",
+        // Same eight requests as before the migration, in a different
+        // interleaving: the two slot reads now settle through the package's
+        // rate gate, so the contract/sourcify lookups they feed slide one
+        // position. Multiset, not sequence — see MockUtils.expectSameRequests.
+        expectSameRequests(mock, [
+            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state",
             "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id,
             "api/v1/contracts/" + SAMPLE_CONTRACT_DUDE.evm_address,
             sourcifyURL + "v2/contract/295/" + SAMPLE_CONTRACT.evm_address + "?fields=metadata,sources",
-            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state?slot=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103",
+            "api/v1/contracts/" + SAMPLE_CONTRACT.contract_id + "/state",
             sourcifyURL + "v2/contract/295/" + SAMPLE_CONTRACT_DUDE.evm_address + "?fields=metadata,sources",
             "api/v1/contracts/" + SAMPLE_CONTRACT_WITH_SWARM_HASH.evm_address,
             sourcifyURL + "v2/contract/295/" + SAMPLE_CONTRACT_WITH_SWARM_HASH.evm_address + "?fields=metadata,sources",

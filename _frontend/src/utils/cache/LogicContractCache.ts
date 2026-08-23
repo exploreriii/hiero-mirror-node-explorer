@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {EntityCache} from "@/utils/cache/base/EntityCache";
-import axios from "axios";
-import {ContractResponse, ContractStateResponse} from "@/schemas/MirrorNodeSchemas";
+import {ContractResponse} from "@/schemas/MirrorNodeSchemas";
 import {ContractByAddressCache} from "@/utils/cache/ContractByAddressCache";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
 import {ethers} from "ethers";
 
 export class LogicContractCache extends EntityCache<string, ContractResponse | null> {
@@ -49,10 +49,15 @@ export class LogicContractCache extends EntityCache<string, ContractResponse | n
     }
 
     private static async fetchSlot(slotAddress: string, contractId: string): Promise<string | null> {
-        const url = "api/v1/contracts/" + contractId + "/state?slot=" + slotAddress
-        const response = await axios.get<ContractStateResponse>(url)
-        const states = response.data.state ?? []
-        const state = states.length >= 1 ? states[0] : null
+        // `/api/v1/contracts/{id}/state?slot={slot}`. No error handling here
+        // and none before: the axios code let a failure propagate to the
+        // caller, and EIP-1967 slot reads succeed with an *empty* state list on
+        // a non-proxy contract rather than 404-ing. Adding an `isMirrorNotFound`
+        // fold would change that contract, so it is deliberately absent.
+        const page = await mirrorRepositories().contractRepository.findState(contractId, {
+            slot: slotAddress,
+        })
+        const state = page.data.length >= 1 ? page.data[0] : null
         return Promise.resolve(state?.value ?? null)
     }
 }

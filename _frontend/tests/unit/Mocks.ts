@@ -1615,6 +1615,10 @@ export const SAMPLE_ERROR_RESULTS = {
             "contract_id": null,
             "created_contract_ids": [],
             "error_message": "INSUFFICIENT_GAS",
+            "result": "INSUFFICIENT_GAS",
+            "status": "0x0",
+            "logs": [],
+            "state_changes": [],
             "from": "0x0000000000000000000000000000000000000386",
             "function_parameters": "0xd09de08a",
             "gas_limit": 21500,
@@ -5022,6 +5026,12 @@ export const SAMPLE_NETWORK_NODES = {
 //
 
 export const SAMPLE_NETWORK_STAKE = {
+    // `max_stake_rewarded` was not in the original 2022 testnet capture, but
+    // both this fork's `NetworkStake` schema and the mirror node OpenAPI
+    // declare it required, and `@hiero-hackers/enterprise-mirror` validates
+    // that (assertNetworkStakeResponse). Zero keeps every rendered-output
+    // assertion identical: all consumers read stake amounts through `?? 0`.
+    "max_stake_rewarded": 0,
     "max_staking_reward_rate_per_hbar": 0,
     "node_reward_fee_fraction": 0,
     "stake_total": 2400000000000000,
@@ -5061,6 +5071,28 @@ export const SAMPLE_NETWORK_EXCHANGERATE = {
         "expiration_time": 1668682800,
         "hbar_equivalent": 30000
     },
+    "timestamp": "1668675657.744650810"
+}
+
+//
+// https://mainnet-public.mirrornode.hedera.com/api/v1/network/fees
+//
+
+export const SAMPLE_NETWORK_FEES = {
+    "fees": [
+        {
+            "gas": 852000,
+            "transaction_type": "ContractCall"
+        },
+        {
+            "gas": 71000,
+            "transaction_type": "ContractCreate"
+        },
+        {
+            "gas": 852000,
+            "transaction_type": "EthereumTransaction"
+        }
+    ],
     "timestamp": "1668675657.744650810"
 }
 

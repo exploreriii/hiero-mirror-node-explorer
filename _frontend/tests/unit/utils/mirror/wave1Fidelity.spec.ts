@@ -11,6 +11,11 @@ import {BlockByHashCache} from "@/utils/cache/BlockByHashCache"
 import {ContractByIdCache} from "@/utils/cache/ContractByIdCache"
 import {ContractByAddressCache} from "@/utils/cache/ContractByAddressCache"
 import {TokenInfoCache} from "@/utils/cache/TokenInfoCache"
+import {NodeCache} from "@/utils/cache/NodeCache"
+import {StakeCache} from "@/utils/cache/StakeCache"
+import {HbarPriceCache} from "@/utils/cache/HbarPriceCache"
+import {NetworkFeesCache} from "@/utils/cache/NetworkFeesCache"
+import {RegisteredNodeCache} from "@/utils/cache/RegisteredNodeCache"
 import {
     SAMPLE_BLOCK,
     SAMPLE_BLOCK_ZERO,
@@ -18,6 +23,11 @@ import {
     SAMPLE_CONTRACT_DELETED,
     SAMPLE_CONTRACT_DUDE,
     SAMPLE_CONTRACT_WITH_SWARM_HASH,
+    SAMPLE_NETWORK_EXCHANGERATE,
+    SAMPLE_NETWORK_FEES,
+    SAMPLE_NETWORK_NODES,
+    SAMPLE_NETWORK_STAKE,
+    SAMPLE_REGISTERED_NODES,
     SAMPLE_SCHEDULE,
     SAMPLE_TOKEN,
     SAMPLE_NONFUNGIBLE,
@@ -211,5 +221,72 @@ describe("Wave 1 round-trip fidelity", () => {
                 await assertRoundTrip("/api/v1/contracts/" + addr, fixture,
                     () => ContractByAddressCache.instance.lookup(addr), CONTRACT_NULL_FILLED)
             })
+    })
+
+    // -----------------------------------------------------------------------
+    // Wave 4 — network / nodes. List responses are compared wrapped back into
+    // their wire envelope ({nodes: ...}, {registered_nodes: ...}), so any
+    // nested drop, alteration or invented key surfaces as `changed` on the
+    // array — stricter than the top-level `nullFilled` escape, which none of
+    // these entities needs.
+    //
+    // SAMPLE_NETWORK_NODES is also the `decline_reward` landmine fixture
+    // (NodeAnalyzer.ts:69 guards on `!== undefined`): its three nodes carry
+    // the key as `null`, `true` and `false`, and nodes 1-2 omit `admin_key`,
+    // `associated_registered_nodes` and `grpc_proxy_endpoint` — so this one
+    // case proves explicit nulls survive AND omitted keys stay omitted.
+    // -----------------------------------------------------------------------
+
+    describe("network nodes (NodeCache → networkRepository.findNodes)", () => {
+        test("node listing round-trips unchanged", async () => {
+            await assertRoundTrip("/api/v1/network/nodes", SAMPLE_NETWORK_NODES,
+                async () => ({nodes: await NodeCache.instance.lookup()}))
+        })
+    })
+
+    describe("network stake (StakeCache → networkRepository.findStakingRewards)", () => {
+        // The fixture omits five of the schema's fields — the round trip
+        // proves the adapter omits them back rather than inventing values.
+        test("stake round-trips unchanged", async () => {
+            await assertRoundTrip("/api/v1/network/stake", SAMPLE_NETWORK_STAKE,
+                () => StakeCache.instance.lookup())
+        })
+    })
+
+    describe("exchange rate (HbarPriceCache → networkRepository.findExchangeRates)", () => {
+        // "0" is the cache's "current rate" key (no timestamp parameter);
+        // a real timestamp exercises the historical-rate parameter path.
+        test.each([
+            ["current (key \"0\")", "0"],
+            ["historical", SAMPLE_NETWORK_EXCHANGERATE.timestamp],
+        ])("%s round-trips unchanged", async (_l, key) => {
+            await assertRoundTrip("/api/v1/network/exchangerate",
+                SAMPLE_NETWORK_EXCHANGERATE,
+                () => HbarPriceCache.instance.lookup(key))
+        })
+    })
+
+    describe("network fees (NetworkFeesCache → networkRepository.findFees)", () => {
+        test.each([
+            ["current (key \"0\")", "0"],
+            ["historical", SAMPLE_NETWORK_FEES.timestamp],
+        ])("%s round-trips unchanged", async (_l, key) => {
+            await assertRoundTrip("/api/v1/network/fees", SAMPLE_NETWORK_FEES,
+                () => NetworkFeesCache.instance.lookup(key))
+        })
+    })
+
+    describe("registered nodes (RegisteredNodeCache → networkRepository.findRegisteredNodes)", () => {
+        // The fixture's endpoints carry the role objects/nulls the package
+        // *types* as booleans but passes through untouched — this case is the
+        // guard that the pass-through stays lossless (see
+        // registeredServiceEndpointToRaw). It also carries three explicit
+        // `admin_key: null` rows, proving they come back as `null`, not
+        // omitted.
+        test("registered node listing round-trips unchanged", async () => {
+            await assertRoundTrip("/api/v1/network/registered-nodes",
+                SAMPLE_REGISTERED_NODES as unknown as Record<string, unknown>,
+                async () => ({registered_nodes: await RegisteredNodeCache.instance.lookup()}))
+        })
     })
 })

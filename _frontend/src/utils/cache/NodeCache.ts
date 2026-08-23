@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import {NetworkNode, NetworkNodesResponse} from "@/schemas/MirrorNodeSchemas";
+import {NetworkNode} from "@/schemas/MirrorNodeSchemas";
 import {SingletonCache} from "@/utils/cache/base/SingletonCache";
-import axios, {AxiosResponse} from "axios";
+import {mirrorRepositories} from "@/utils/mirror/MirrorRepositories";
+import {networkNodeToRaw} from "@/utils/mirror/packageToRaw";
 
 const mockRegisteredNodes = import.meta.env.VITE_APP_MOCK_HIP_1137 === "true"
 
@@ -16,16 +17,14 @@ export class NodeCache extends SingletonCache<NetworkNode[]> {
 
     protected async load(): Promise<NetworkNode[]> {
         let result: NetworkNode[] = []
-        let nextURL: string | null = "api/v1/network/nodes"
-        const params = {
-            limit: 100 as number | undefined
-        }
-        while (nextURL !== null) {
-            const response: AxiosResponse<NetworkNodesResponse>
-                = await axios.get<NetworkNodesResponse>(nextURL, {params: params})
-            result = result.concat(response.data.nodes ?? [])
-            nextURL = response.data.links?.next ?? null
-            params.limit = undefined
+        // Same paging as the axios loop it replaces: limit=100 on the first
+        // request, then follow the mirror node's own next links (which carry
+        // their own parameters) until exhausted.
+        let page = await mirrorRepositories().networkRepository.findNodes({limit: 100})
+        result = result.concat(page.data.map(networkNodeToRaw))
+        while (page.next !== null) {
+            page = await page.next()
+            result = result.concat(page.data.map(networkNodeToRaw))
         }
         if (mockRegisteredNodes) {
             result.forEach((n: NetworkNode) => {
